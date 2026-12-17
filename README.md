@@ -1,5 +1,7 @@
 # CatGPT
 
+[Open CatGPT](https://6rv1nwv1l8kxqkfk.y3s.lambda-web.us-west-2.on.aws)
+
 Use Node.js 24, npm, zip, Terraform 1.10+ and AWS credentials for the target account.
 Run `npm ci` before building. Run `node test/verification.test.js` to test access token verification
 using locally signed tokens.
