@@ -1,0 +1,125 @@
+import { createHash, randomBytes } from "node:crypto";
+import { Router, type Request } from "express";
+import { verifyAccessToken } from "./verification.ts";
+
+const { COGNITO_DOMAIN: domain, COGNITO_CLIENT_ID: clientId } = process.env;
+const origin = process.env.APP_ORIGIN ?? (process.env.AWS_LAMBDA_HTTP_ENDPOINT ? "" : "http://localhost:3000");
+if (!clientId || !domain?.startsWith("https://") ||
+    !(origin.startsWith("https://") || origin === "http://localhost:3000")) {
+  throw new Error("Configure COGNITO_DOMAIN, COGNITO_CLIENT_ID and APP_ORIGIN before starting");
+}
+
+const callback = "/api/v1/auth/callback";
+const redirectUri = origin + callback;
+const secure = origin.startsWith("https://");
+const options = { httpOnly: true, secure, sameSite: "lax", path: "/" } as const;
+const session = secure ? "__Host-session" : "session";
+const attempt = secure ? "__Host-login" : "login";
+
+// Read a named cookie from the request. The session token still needs verification.
+function cookie(req: Request, name: string) {
+  const prefix = name + "=";
+  return req.headers.cookie?.split(/;\s*/).find(item => item.startsWith(prefix))?.slice(prefix.length);
+}
+
+export const auth = Router();
+
+// Prevent caching and reject state-changing requests from other origins to guard against CSRF.
+auth.use((req, res, next) => {
+  res.set({ "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" });
+  if (!["GET", "HEAD", "OPTIONS"].includes(req.method) && req.get("origin") !== origin) {
+    return void res.sendStatus(403);
+  }
+  next();
+});
+
+// Start Cognito managed login without requiring a session. Keep state and the PKCE
+// verifier in a 10-minute cookie and send Cognito the verifier’s SHA-256 challenge.
+auth.get("/api/v1/auth/login", (_req, res) => {
+  const state = randomBytes(32).toString("base64url");
+  const verifier = randomBytes(32).toString("base64url");
+  res.cookie(attempt, state + "." + verifier, { ...options, maxAge: 600000 });
+  const query = new URLSearchParams({
+    response_type: "code", client_id: clientId, scope: process.env.COGNITO_PROFILE_SCOPE === "true" ? "openid email profile" : "openid email", redirect_uri: redirectUri,
+    state, code_challenge_method: "S256",
+    code_challenge: createHash("sha256").update(verifier).digest("base64url")
+  });
+  res.redirect(domain + "/oauth2/authorize?" + query);
+});
+
+// GET /api/v1/auth/callback completes the login started by this browser.
+// Match state before exchanging the authorization code with the original PKCE verifier.
+auth.get(callback, async (req, res) => {
+  const [state, verifier] = cookie(req, attempt)?.split(".") ?? [];
+  res.clearCookie(attempt, options);
+  if (!state || !verifier || state !== req.query.state || typeof req.query.code !== "string") {
+    return void res.status(400).send('Invalid or expired login. <a href="/">Try again</a>');
+  }
+  try {
+    const response = await fetch(domain + "/oauth2/token", {
+      method: "POST", signal: AbortSignal.timeout(8000), redirect: "error",
+      body: new URLSearchParams({
+        grant_type: "authorization_code", client_id: clientId, redirect_uri: redirectUri,
+        code: req.query.code, code_verifier: verifier
+      })
+    });
+    const token = response.ok && (await response.json()).access_token;
+    const user = await verifyAccessToken(token);
+    if (!user) return void res.status(401).send('Login failed. <a href="/">Try again</a>');
+    // Store the verified access token in an HTTP-only cookie that expires with the token.
+    res.cookie(session, token, { ...options, expires: user.expires });
+    res.redirect(303, "/");
+  } catch {
+    res.status(503).send('Login unavailable. <a href="/">Try again</a>');
+  }
+});
+
+// Clear both app cookies, then redirect the browser to end its Cognito session.
+// A copied access token can still pass local verification until it expires.
+auth.post("/api/v1/auth/logout", (_req, res) => {
+  res.clearCookie(session, options);
+  res.clearCookie(attempt, options);
+  const query = new URLSearchParams({ client_id: clientId, logout_uri: origin + "/" });
+  res.redirect(303, domain + "/logout?" + query);
+});
+
+// Protect all subsequent API and frontend routes. Verified requests pass the Cognito
+// user ID to downstream handlers through res.locals.userId.
+auth.use(async (req, res, next) => {
+  try {
+    const user = await verifyAccessToken(cookie(req, session));
+    if (user) {
+      res.locals.userId = user.id;
+      // Preserve Origin on same-origin form POSTs without sharing the URL across origins.
+      res.set("Referrer-Policy", "same-origin");
+      return next();
+    }
+  } catch {
+    return void res.sendStatus(503);
+  }
+  // Redirect signed-out visitors at GET / to login. Other requests receive a JSON 401.
+  if (req.path !== "/" || req.method !== "GET") {
+    return void res.status(401).json({ error: "Sign-in required" });
+  }
+  res.redirect("/api/v1/auth/login");
+});
+
+// Access tokens identify the user. Cognito supplies display attributes through userInfo.
+auth.get("/api/v1/auth/me", async (req, res) => {
+  try {
+    const response = await fetch(domain + "/oauth2/userInfo", {
+      headers: { Authorization: "Bearer " + cookie(req, session) },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) return void res.sendStatus(502);
+    const profile = await response.json();
+    if (profile.sub !== res.locals.userId) return void res.sendStatus(502);
+
+    const name = profile.name?.trim() ||
+      [profile.given_name, profile.family_name].filter(Boolean).join(" ").trim() ||
+      profile.preferred_username?.trim() || profile.email?.split("@")[0] || "Profile";
+    res.json({ name });
+  } catch {
+    res.sendStatus(502);
+  }
+});

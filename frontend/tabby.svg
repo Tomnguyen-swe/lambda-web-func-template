@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 120 110">
+  <title>CatGPT orange British Shorthair</title>
+  <defs>
+    <radialGradient id="coat" cx=".5" cy=".4" r=".62">
+      <stop stop-color="#ffc16f"/>
+      <stop offset=".77" stop-color="#f99b42"/>
+      <stop offset="1" stop-color="#de6e2b"/>
+    </radialGradient>
+    <linearGradient id="copper" x2="0" y2="1">
+      <stop stop-color="#ae4916"/>
+      <stop offset=".65" stop-color="#ff9e18"/>
+      <stop offset="1" stop-color="#ffda70"/>
+    </linearGradient>
+    <g id="ear">
+      <path fill="#f29740" d="M14 41C9 28 9 9 15 6Q23 2 41 21Z"/>
+      <path fill="#e37852" stroke="none" d="M18 32Q13 2 32 22Z"/>
+    </g>
+    <g id="eye">
+      <circle r="10.5" fill="url(#copper)" stroke-width="2.6"/>
+      <circle cy="-1" r="7.2" fill="#301d19" stroke="none"/>
+      <circle cx="-3" cy="-4" r="2.7" fill="white" stroke="none"/>
+      <circle cx="3" cy="2" r="1" fill="#ffecc4" stroke="none"/>
+    </g>
+    <g id="whiskers" fill="none" stroke-width="1.8">
+      <path d="M32 73Q16 69 3 71M32 79Q16 79 6 85"/>
+    </g>
+  </defs>
+  <g stroke="#502d20" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+    <use xlink:href="#ear"/>
+    <use xlink:href="#ear" transform="translate(120) scale(-1 1)"/>
+    <path fill="url(#coat)" d="M60 13C29 13 6 34 6 63C6 91 31 105 60 105S114 91 114 63C114 34 91 13 60 13Z"/>
+    <g stroke="none">
+      <path fill="#d9762b" d="M46 17q7 20 7-1Zm10-1q4 28 8 0Zm11 0q0 21 7 1Z"/>
+      <ellipse cx="32" cy="73" rx="20" ry="16" fill="#ffb45f"/>
+      <ellipse cx="88" cy="73" rx="20" ry="16" fill="#ffb45f"/>
+      <ellipse cx="60" cy="84" rx="15" ry="10" fill="#ffdc9b"/>
+      <ellipse cx="48" cy="74" rx="16" ry="12" fill="#ffe2ae"/>
+      <ellipse cx="72" cy="74" rx="16" ry="12" fill="#ffe2ae"/>
+    </g>
+    <use xlink:href="#eye" x="37" y="54"/>
+    <use xlink:href="#eye" x="83" y="54"/>
+    <path fill="none" stroke-width="2.5" d="M60 71v4c-2 6-10 7-14 2m14-2c2 6 10 7 14 2"/>
+    <path fill="#de775d" stroke-width="2" d="M54 66Q60 63 66 66Q66 69 60 72Q54 69 54 66Z"/>
+    <use xlink:href="#whiskers"/>
+    <use xlink:href="#whiskers" transform="translate(120) scale(-1 1)"/>
+  </g>
+</svg>

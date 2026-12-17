@@ -1,0 +1,3 @@
+region        = "us-west-2"
+function_name = "sample-app"
+app_origin    = "https://your-application-url.com"

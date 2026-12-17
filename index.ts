@@ -1,0 +1,36 @@
+import express, {
+  type Express,
+  type Request,
+  type Response,
+  type Router,
+} from "express";
+
+import { auth } from "./middleware/auth.ts";
+import { chats } from "./middleware/chats.ts";
+import { messages } from "./middleware/messages.ts";
+
+type HealthResponse = { status: "ok" };
+
+const app: Express = express();
+const [host, port] = process.env.AWS_LAMBDA_HTTP_ENDPOINT?.split(":") ?? [
+  process.env.HOST || "127.0.0.1",
+  process.env.PORT || "3000",
+];
+
+const api: Router = express.Router();
+
+api.use("/chats", chats);
+api.use("/messages", messages);
+
+api.get("/health", (_request: Request, response: Response<HealthResponse>) => {
+  response.json({ status: "ok" });
+});
+
+app.use(auth);
+app.use("/api/v1", api);
+app.use(express.static("frontend"));
+
+app.listen(Number(port), host, (error) => {
+  if (error) throw error;
+  console.log(`Listening on http://${host}:${port}`);
+});
