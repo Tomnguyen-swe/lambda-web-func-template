@@ -1,6 +1,6 @@
 Chats
 id primary key uuid
-name not null
+name null
 user_id (cognito id) not null
 date_created not null
 date_updated null
@@ -9,6 +9,7 @@ date_deleted nll
 Messages
 id primary key uuid
 message not null
+role not null (user or assistant)
 chat_id not null foreign key to chat id 
 date_created not null
 date_updated null 
@@ -17,7 +18,7 @@ date_deleted null
 View Chats
 select
 id primary key
-name not null
+name null
 user_id (cognito id) not null
 date_created not null
 date_updated null
@@ -27,6 +28,7 @@ View Messages
 select 
 id primary key
 message not null
+role not null (user or assistant)
 chat_id not null foreign key to chat id
 user_id 
 date_created not null

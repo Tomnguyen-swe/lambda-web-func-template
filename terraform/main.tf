@@ -150,6 +150,14 @@ output "ai_queue_url" {
   value = module.ai_worker.queue_url
 }
 
+output "sqs_environment" {
+  description = "Local environment variables for sending AI requests through SQS."
+  value = {
+    AI_QUEUE_URL = module.ai_worker.queue_url
+    AWS_REGION   = var.region
+  }
+}
+
 output "function_name" {
   value = aws_lambdaweb_function.web.function_name
 }

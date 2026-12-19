@@ -9,8 +9,7 @@
 Cognito handles sign-in and invokes the account-linking Lambda for Google registration.
 The Express app serves the frontend and verifies access tokens. S3 stores the deployment package.
 
-Dashed lines show integrations still in progress. The chat routes do not yet use D1,
-Redis or SQS. The AI worker starts with polling disabled.
+The chat API uses Cloudflare D1. Redis and SQS integration is pending. The AI worker starts with polling disabled.
 
 [Edit in draw.io](docs/architecture.drawio) · [TerraVision graph](docs/architecture.tvg.json) · [PNG](docs/architecture.dot.png)
 
@@ -19,6 +18,34 @@ Redis or SQS. The AI worker starts with polling disabled.
 Use Node.js 24, npm, zip, Terraform 1.10+ and AWS credentials for the target account.
 Run `npm ci` before building. Run `node test/verification.test.js` to test access token verification
 using locally signed tokens.
+
+## Chat API
+
+Apply [the SQLite schema](dbo/tables.sql) to D1 and configure `CLOUDFLARE_API_TOKEN`,
+`CLOUDFLARE_ID` (account ID), and `CLOUDFLARE_D1_DB_ID` before starting the server.
+For databases created before message roles were added, apply
+[the message role migration](dbo/migrations/001_message_role.sql) once.
+Existing rows default to `user`. Set `role` to `assistant` when saving AI replies.
+
+If `chats.name` is still required, apply [the nullable name migration](dbo/migrations/002_nullable_chat_name.sql) once.
+All chat operations use the signed-in user's Cognito ID.
+
+| Method | Path | Result |
+| --- | --- | --- |
+| GET | `/api/v1/chats` | Active chats, newest first |
+| GET | `/api/v1/messages?chat_id=<id>` | Active messages in one chat, newest first |
+| GET | `/api/v1/chats/:id` | One active chat |
+| POST | `/api/v1/messages` | Send `{"chat_id":"<id>","message":"Hello"}`. The API always assigns `user` (201). |
+| POST | `/api/v1/chats` | Send an empty request or `{}` to create a chat (201). The name defaults to `NULL`. |
+| PUT | `/api/v1/chats/:id` | Rename with `{"name":"New title"}` or clear with `{"name":null}`. Returns the updated chat (200). |
+| DELETE | `/api/v1/chats/:id` | Soft-delete the chat (204) |
+
+Both lists return JSON arrays of up to 25 rows by default. Set `limit` to 1–100.
+To fetch older rows, pass the response's `X-Next-Cursor` header as `cursor`
+on the same URL, for example `/api/v1/messages?chat_id=<id>&limit=25&cursor=<token>`.
+An absent header indicates the last page.
+
+Missing, deleted, and other users' chats return 404 on individual requests.
 
 ## Local Terraform settings
 
@@ -126,8 +153,9 @@ Check that the sub is unchanged and both login methods still work.
 After checking chat ownership and saving the message, call
 `await enqueueAI(res.locals.userId, chatId, messageId)` from `src/lib/sqs.ts`.
 The queue contains IDs only. Terraform sets `AI_QUEUE_URL` for the web function.
-For local submissions use `terraform -chdir=terraform output -raw ai_queue_url`
-and configure AWS credentials and the queue's region.
+For local submissions, run `terraform -chdir=terraform output -json sqs_environment`
+after applying Terraform. Copy `AI_QUEUE_URL` and `AWS_REGION` into the root
+`.env` and use AWS credentials with `sqs:SendMessage` access to the queue.
 
 `npm run build` packages `triggers/ai.mjs` as `ai.zip`. Polling is disabled
 by default. Implement message lookup, AI generation and duplicate-safe reply
