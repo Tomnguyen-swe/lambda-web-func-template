@@ -1,0 +1,35 @@
+Chats
+id primary key uuid
+name not null
+user_id (cognito id) not null
+date_created not null
+date_updated null
+date_deleted nll
+
+Messages
+id primary key uuid
+message not null
+chat_id not null foreign key to chat id 
+date_created not null
+date_updated null 
+date_deleted null
+
+View Chats
+select
+id primary key
+name not null
+user_id (cognito id) not null
+date_created not null
+date_updated null
+from Chats where date_deleted is null
+
+View Messages
+select 
+id primary key
+message not null
+chat_id not null foreign key to chat id
+user_id 
+date_created not null
+date_updated null 
+from Messages where date_deleted is null
+

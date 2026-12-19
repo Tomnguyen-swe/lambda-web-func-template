@@ -5,9 +5,10 @@ resource "aws_cognito_user_pool" "app" {
   auto_verified_attributes = ["email"]
 
   dynamic "lambda_config" {
-    for_each = aws_lambda_function.link
+    # Iterating the whole module would depend on permissions that need this pool.
+    for_each = local.google_enabled ? [1] : []
     content {
-      pre_sign_up = lambda_config.value.arn
+      pre_sign_up = module.link_google[0].arn
     }
   }
 

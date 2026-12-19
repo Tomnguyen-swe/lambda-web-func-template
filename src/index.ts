@@ -28,7 +28,7 @@ api.get("/health", (_request: Request, response: Response<HealthResponse>) => {
 
 app.use(auth);
 app.use("/api/v1", api);
-app.use(express.static("frontend"));
+app.use(express.static("src/frontend"));
 
 app.listen(Number(port), host, (error) => {
   if (error) throw error;

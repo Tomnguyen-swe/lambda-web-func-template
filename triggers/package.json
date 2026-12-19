@@ -1,0 +1,15 @@
+{
+  "name": "triggers",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "type": "commonjs",
+  "dependencies": {
+    "@upstash/redis": "^1.41.1",
+    "cloudflare": "^7.5.0"
+  }
+}

@@ -1,3 +1,9 @@
 region        = "us-west-2"
 function_name = "sample-app"
 app_origin    = "https://your-application-url.com"
+
+upstash_redis_rest_url   = "your-upstash-redis-rest-url"
+upstash_redis_rest_token = "your-upstash-redis-rest-token"
+cloudflare_api_token     = "your-cloudflare-api-token"
+cloudflare_id            = "your-cloudflare-id"
+cloudflare_d1_db_id      = "your-cloudflare-d1-db-id"

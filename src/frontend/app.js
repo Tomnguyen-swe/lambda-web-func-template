@@ -14,14 +14,17 @@ const examples = {
     'Here’s a tiny terminal cat. Paste this into your JavaScript console.\n\nconsole.log(String.raw` /\\_/\\\n( o.o )\n > ^ <`);\n\nString.raw keeps the backslashes in the ears.'],
 };
 
-function sidebar(open) {
+function sidebar(open, animate = true) {
   if (!open && get('account').matches(':popover-open')) get('account').hidePopover();
+  document.body.classList.toggle('animate-sidebar', animate);
   document.body.classList.toggle('closed', !open);
+  get('sidebar').inert = !open;
+  get('shade').inert = !open;
   document.querySelector('main').inert = mobile.matches && open;
 }
-sidebar(!mobile.matches);
-mobile.onchange = () => sidebar(!mobile.matches);
-get('expand').onclick = () => { sidebar(true); get('search').focus(); };
+sidebar(!mobile.matches, false);
+mobile.onchange = () => sidebar(!mobile.matches, false);
+get('expand').onclick = () => { sidebar(true); get('search').focus({ preventScroll: true }); };
 get('collapse').onclick = get('shade').onclick = () => sidebar(false);
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && mobile.matches && !get('account').matches(':popover-open')) sidebar(false);

@@ -1,3 +1,4 @@
+import { https, HttpError } from "../lib/https.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { Router, type Request } from "express";
 import { verifyAccessToken } from "./verification.ts";
@@ -56,14 +57,15 @@ auth.get(callback, async (req, res) => {
     return void res.status(400).send('Invalid or expired login. <a href="/">Try again</a>');
   }
   try {
-    const response = await fetch(domain + "/oauth2/token", {
+    const [tokens, error] = await https<{ access_token?: string }>(domain + "/oauth2/token", {
       method: "POST", signal: AbortSignal.timeout(8000), redirect: "error",
       body: new URLSearchParams({
         grant_type: "authorization_code", client_id: clientId, redirect_uri: redirectUri,
         code: req.query.code, code_verifier: verifier
       })
     });
-    const token = response.ok && (await response.json()).access_token;
+    if (error && !(error instanceof HttpError)) throw error;
+    const token = tokens?.access_token;
     const user = await verifyAccessToken(token);
     if (!user) return void res.status(401).send('Login failed. <a href="/">Try again</a>');
     // Store the verified access token in an HTTP-only cookie that expires with the token.
@@ -106,20 +108,15 @@ auth.use(async (req, res, next) => {
 
 // Access tokens identify the user. Cognito supplies display attributes through userInfo.
 auth.get("/api/v1/auth/me", async (req, res) => {
-  try {
-    const response = await fetch(domain + "/oauth2/userInfo", {
-      headers: { Authorization: "Bearer " + cookie(req, session) },
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!response.ok) return void res.sendStatus(502);
-    const profile = await response.json();
-    if (profile.sub !== res.locals.userId) return void res.sendStatus(502);
+  const [profile, error] = await https<Record<string, unknown>>(domain + "/oauth2/userInfo", {
+    headers: { Authorization: "Bearer " + cookie(req, session) },
+    signal: AbortSignal.timeout(5000),
+  });
+  if (error || !profile || profile.sub !== res.locals.userId) return void res.sendStatus(502);
 
-    const name = profile.name?.trim() ||
-      [profile.given_name, profile.family_name].filter(Boolean).join(" ").trim() ||
-      profile.preferred_username?.trim() || profile.email?.split("@")[0] || "Profile";
-    res.json({ name });
-  } catch {
-    res.sendStatus(502);
-  }
+  const field = (key: string) => typeof profile[key] === "string" ? profile[key].trim() : "";
+  const name = field("name") ||
+    [field("given_name"), field("family_name")].filter(Boolean).join(" ") ||
+    field("preferred_username") || field("email").split("@")[0] || "Profile";
+  res.json({ name });
 });

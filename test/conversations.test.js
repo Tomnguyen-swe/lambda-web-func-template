@@ -3,8 +3,8 @@ import { IncomingMessage, ServerResponse } from "node:http";
 import { Socket } from "node:net";
 import test from "node:test";
 import express from "express";
-import { chats } from "../middleware/chats.ts";
-import { messages } from "../middleware/messages.ts";
+import { chats } from "../src/middleware/chats.ts";
+import { messages } from "../src/middleware/messages.ts";
 
 const app = express();
 app.use("/api/v1/chats", chats);

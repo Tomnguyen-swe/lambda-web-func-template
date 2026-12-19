@@ -2,17 +2,19 @@
   "name": "express-web-function",
   "private": true,
   "type": "module",
-  "main": "index.js",
+  "main": "src/index.ts",
   "scripts": {
-    "dev": "NODE_ENV=development node --env-file-if-exists=.env --watch-path=index.ts --watch-path=middleware --watch-path=.env index.ts",
-    "start": "NODE_ENV=production node --env-file-if-exists=.env index.ts",
+    "dev": "NODE_ENV=development node --env-file-if-exists=.env --watch-path=src/index.ts --watch-path=src/middleware --watch-path=.env src/index.ts",
+    "start": "NODE_ENV=production node --env-file-if-exists=.env src/index.ts",
     "typecheck": "tsc --noEmit",
     "deploy": "npm run build && terraform -chdir=terraform apply --var-file='terraform.tfvars' --auto-approve",
-    "build": "zip -XjqFS link-google.zip triggers/link-google.mjs && tsc --noEmit false --rewriteRelativeImportExtensions && rm -f prod.tmp.zip && node -e \"const fs=require('node:fs'), {type,dependencies}=require('./package.json'); fs.writeFileSync('dist/package.json',JSON.stringify({type,dependencies,main:'index.js',scripts:{start:'node index.js'}})); fs.cpSync('frontend','dist/frontend',{recursive:true}); for(const [dir,pkg] of Object.entries(require('./package-lock.json').packages)) if(dir && !pkg.dev && (!pkg.optional || fs.existsSync(dir))) fs.cpSync(dir,'dist/'+dir,{recursive:true})\" && cd dist && TZ=UTC find . -type f -exec touch -t 200001010000 {} + && find . -type f | LC_ALL=C sort | TZ=UTC zip -Xq ../prod.tmp.zip -@ && cd .. && mv prod.tmp.zip prod.zip && rm -rf dist"
+    "build": "zip -XjqFS link-google.zip triggers/link-google.mjs && zip -XjqFS ai.zip triggers/ai.mjs && tsc --noEmit false --rewriteRelativeImportExtensions && rm -f prod.tmp.zip && node -e \"const fs=require('node:fs'), {type,dependencies}=require('./package.json'); fs.writeFileSync('dist/package.json',JSON.stringify({type,dependencies,main:'src/index.js',scripts:{start:'node src/index.js'}})); fs.cpSync('src/frontend','dist/src/frontend',{recursive:true}); for(const [dir,pkg] of Object.entries(require('./package-lock.json').packages)) if(dir && !pkg.dev && (!pkg.optional || fs.existsSync(dir))) fs.cpSync(dir,'dist/'+dir,{recursive:true})\" && cd dist && TZ=UTC find . -type f -exec touch -t 200001010000 {} + && find . -type f | LC_ALL=C sort | TZ=UTC zip -Xq ../prod.tmp.zip -@ && cd .. && mv prod.tmp.zip prod.zip && rm -rf dist"
   },
   "dependencies": {
     "@aws-sdk/client-sqs": "^3.1192.0",
+    "@upstash/redis": "^1.41.1",
     "aws-jwt-verify": "^5.2.1",
+    "cloudflare": "^7.5.0",
     "express": "^5.2.1"
   },
   "devDependencies": {

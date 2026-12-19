@@ -8,8 +8,8 @@ button { padding:9px; border-radius:10px; cursor:pointer; justify-content:center
 button:hover,.search:hover,.search:focus-within,button[aria-current=true] { background:var(--hover) }
 :focus-visible { outline:2px solid var(--accent) }
 svg { width:19px; height:19px; flex:none; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round }
-.symbols,#shade,#expand,#compose,body.closed aside,body:not(.active) #thread,.active #welcome,.active #suggestions { display:none }
-aside { width:264px; flex:none; display:flex; flex-direction:column; padding:0 12px; background:var(--side); border-right:1px solid var(--line) }
+.symbols,#shade,#expand,#compose,body:not(.active) #thread,.active #welcome,.active #suggestions { display:none }
+aside { --panel-width:264px; width:var(--panel-width); flex:none; display:flex; flex-direction:column; padding:0 12px; background:var(--side); border-right:1px solid var(--line) }
 .brand,header { min-height:65px; padding:0 10px; font-size:16px; letter-spacing:-.4px; font-weight:600 }
 .brand { font-size:19px; font-weight:700 }
 #collapse { margin-left:auto; color:var(--muted) }
@@ -67,10 +67,23 @@ article p { margin:0; white-space:pre-wrap }
 .assistant button svg { width:16px }
 @media(max-width:760px) {
   aside { position:fixed; inset:0 auto 0 0; z-index:2; width:min(84vw,300px) }
-  body:not(.closed) #shade { display:block; position:fixed; inset:0; z-index:1; background:#0005; border-radius:0 }
+  body.closed aside { transform:translateX(-100%) }
+  body.closed #shade { opacity:0; pointer-events:none }
+  #shade { display:block; position:fixed; inset:0; z-index:1; background:#0005; border-radius:0 }
   #account { width:calc(min(84vw,300px) - 24px) }
   header { padding:0 12px }
   #dock { padding-bottom:4vh }
   #suggestions { gap:6px }
   .hint { font-size:11px }
+}
+
+@media(width > 760px) {
+  body.closed aside { margin-left:calc(-1 * var(--panel-width)) }
+}
+@media(prefers-reduced-motion:no-preference) {
+  .animate-sidebar aside { transition:margin-left 240ms cubic-bezier(.2,.8,.2,1) }
+  @media(max-width:760px) {
+    .animate-sidebar aside { transition-property:transform }
+    .animate-sidebar #shade { transition:opacity 200ms ease }
+  }
 }

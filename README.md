@@ -2,6 +2,20 @@
 
 [Open CatGPT](https://6rv1nwv1l8kxqkfk.y3s.lambda-web.us-west-2.on.aws)
 
+## Architecture
+
+[![CatGPT architecture showing Cognito login, the Lambda web app, S3 deployment, the SQS worker, Cloudflare D1 and Upstash Redis](docs/architecture.svg)](docs/architecture.svg)
+
+Cognito handles sign-in and invokes the account-linking Lambda for Google registration.
+The Express app serves the frontend and verifies access tokens. S3 stores the deployment package.
+
+Dashed lines show integrations still in progress. The chat routes do not yet use D1,
+Redis or SQS. The AI worker starts with polling disabled.
+
+[Edit in draw.io](docs/architecture.drawio) · [TerraVision graph](docs/architecture.tvg.json) · [PNG](docs/architecture.dot.png)
+
+## Getting started
+
 Use Node.js 24, npm, zip, Terraform 1.10+ and AWS credentials for the target account.
 Run `npm ci` before building. Run `node test/verification.test.js` to test access token verification
 using locally signed tokens.
@@ -106,3 +120,18 @@ separate profiles are not merged.
 Run `node --test test/link-google.test.js`. In staging, record a confirmed
 Gmail user's Cognito sub, sign out, then use Google with the same address.
 Check that the sub is unchanged and both login methods still work.
+
+## AI request queue
+
+After checking chat ownership and saving the message, call
+`await enqueueAI(res.locals.userId, chatId, messageId)` from `src/lib/sqs.ts`.
+The queue contains IDs only. Terraform sets `AI_QUEUE_URL` for the web function.
+For local submissions use `terraform -chdir=terraform output -raw ai_queue_url`
+and configure AWS credentials and the queue's region.
+
+`npm run build` packages `triggers/ai.mjs` as `ai.zip`. Polling is disabled
+by default. Implement message lookup, AI generation and duplicate-safe reply
+storage before setting `ai_worker_enabled = true` in Terraform. Avoid submitting
+real jobs while disabled because queued messages expire. Once enabled, the
+worker receives one job at a time per invocation. Failed jobs move to the
+dead-letter queue after five receives.

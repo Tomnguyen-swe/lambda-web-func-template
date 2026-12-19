@@ -1,0 +1,7 @@
+{
+  "tv_aws_users.browser": ["aws_lambda_function.web", "aws_cognito_user_pool.login"],
+  "aws_cognito_user_pool.login": ["tv_aws_server.google", "aws_lambda_function.link_google"],
+  "aws_s3_bucket.artifacts": ["aws_lambda_function.web"],
+  "aws_lambda_function.web": ["aws_cognito_user_pool.login", "aws_sqs_queue.requests", "tv_aws_database.cloudflare_d1", "tv_aws_database.upstash_redis"],
+  "aws_sqs_queue.requests": ["aws_lambda_function.ai_worker", "aws_sqs_queue.dead_letter"]
+}
