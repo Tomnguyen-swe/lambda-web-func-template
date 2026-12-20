@@ -1,4 +1,4 @@
-import { measure, startTimer } from "./metrics.mjs";
+import { emitMetric, measure, startTimer } from "./metrics.mjs";
 import Cloudflare from "cloudflare";
 import { Redis } from "@upstash/redis";
 import { randomInt } from "node:crypto";
@@ -95,15 +95,33 @@ export async function handler(event) {
 }
 
 async function stream(id, message) {
-  const publish = payload => measure("RedisPublish", () => redis.publish(id, payload));
-  // Group longer replies to bound Redis round trips without losing whitespace.
-  const words = message.match(/\s*\S+/gu);
-  const size = Math.ceil(words.length / 32);
-  for (let i = 0; i < words.length; i += size) {
-    if (i) await delay(120);
-    const chunk = words.slice(i, i + size).join("");
-    const listeners = await publish({ type: "chunk", message: chunk });
-    if (!listeners) return;
+  // At most 32 chunks and one completion marker, below the EMF limit of 100.
+  const durations = [];
+  let failures = 0;
+  async function publish(payload) {
+    const start = performance.now();
+    try {
+      return await redis.publish(id, payload);
+    } catch (error) {
+      failures++;
+      throw error;
+    } finally {
+      durations.push(performance.now() - start);
+    }
   }
-  await publish({ type: "done" });
+
+  try {
+    // Group longer replies to bound Redis round trips without losing whitespace.
+    const words = message.match(/\s*\S+/gu);
+    const size = Math.ceil(words.length / 32);
+    for (let i = 0; i < words.length; i += size) {
+      if (i) await delay(120);
+      const chunk = words.slice(i, i + size).join("");
+      const listeners = await publish({ type: "chunk", message: chunk });
+      if (!listeners) return;
+    }
+    await publish({ type: "done" });
+  } finally {
+    if (durations.length) emitMetric("RedisPublish", durations, failures);
+  }
 }

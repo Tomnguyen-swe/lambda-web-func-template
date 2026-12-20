@@ -1,32 +1,34 @@
-// Emit one raw CloudWatch Embedded Metric Format event per operation.
+// A numeric array preserves individual latency samples in one EMF log event.
+export function emitMetric(operation, duration, failures) {
+  const name = process.env.METRICS_FUNCTION_NAME || process.env.AWS_LAMBDA_FUNCTION_NAME;
+  if (!name) return;
+  const event = {
+    _aws: {
+      Timestamp: Date.now(),
+      CloudWatchMetrics: [{
+        Namespace: "CatGPT",
+        Dimensions: [["FunctionName", "Operation"]],
+        Metrics: [
+          { Name: "Duration", Unit: "Milliseconds" },
+          { Name: "Failures", Unit: "Count" },
+        ],
+      }],
+    },
+    FunctionName: name,
+    Operation: operation,
+    Duration: duration,
+    Failures: failures,
+  };
+  try {
+    process.stdout.write(JSON.stringify(event) + "\n");
+  } catch {
+    // A logging failure must not change a request's outcome.
+  }
+}
+
 export function startTimer(operation) {
   const start = performance.now();
-  const name = process.env.METRICS_FUNCTION_NAME || process.env.AWS_LAMBDA_FUNCTION_NAME;
-  return (failed = false) => {
-    if (!name) return;
-    const event = {
-      _aws: {
-        Timestamp: Date.now(),
-        CloudWatchMetrics: [{
-          Namespace: "CatGPT",
-          Dimensions: [["FunctionName", "Operation"]],
-          Metrics: [
-            { Name: "Duration", Unit: "Milliseconds" },
-            { Name: "Failures", Unit: "Count" },
-          ],
-        }],
-      },
-      FunctionName: name,
-      Operation: operation,
-      Duration: performance.now() - start,
-      Failures: failed ? 1 : 0,
-    };
-    try {
-      process.stdout.write(JSON.stringify(event) + "\n");
-    } catch {
-      // A logging failure must not change a request's outcome.
-    }
-  };
+  return (failed = false) => emitMetric(operation, performance.now() - start, failed ? 1 : 0);
 }
 
 /**

@@ -159,10 +159,27 @@ The functions write Embedded Metric Format events to stdout without message text
 | AI worker | `MeowGeneration`, `D1Query` (save reply), `RedisPublish` (each chunk and completion marker), `RedisStream` (whole stream including pacing delays) |
 | Google account linking | `PreSignup`, `CognitoLookup`, `CognitoLink` (only when linking an existing account) |
 
+The worker batches up to 32 chunk timings and the completion marker into one
+`RedisPublish` event per stream. Individual samples remain available for latency
+percentiles. A complete reply emits four metric events, regardless of chunk count.
+
 Timings overlap. A failed Redis publish can count as both a publish and a stream failure.
 A missing Cognito account is an expected lookup result. API failures include HTTP 5xx
 responses and premature disconnects. These metrics cover actual requests and have no
 additional SNS alarms. CloudWatch custom metric and log ingestion charges may apply.
+
+## CloudWatch costs and retention
+
+[Terraform](terraform/monitoring.tf) adopts existing log groups or creates them
+before deployment. It sets 30-day retention on the web logs, their regional
+`.local` copy, the AI worker and the Google trigger when enabled. Applying this
+policy makes older events eligible for deletion without an archive. Export any
+history you need before applying.
+
+AWS Budgets emails `keith.chen.dev@gmail.com` directly when actual monthly
+CloudWatch costs exceed **$1 USD** across the account. The alert uses billing
+data, which can lag usage. It does not cap spending. Batching reduces log
+ingestion while preserving the same custom metric series.
 
 ## Google sign-in and account linking
 

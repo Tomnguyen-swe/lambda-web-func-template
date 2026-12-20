@@ -25,6 +25,8 @@ locals {
 }
 
 resource "aws_lambdaweb_function" "web" {
+  depends_on = [aws_cloudwatch_log_group.app]
+
   function_name = var.function_name
 }
 
@@ -141,6 +143,8 @@ resource "aws_lambdaweb_function_endpoint" "dev" {
 
 # AI request queue and worker
 module "ai_worker" {
+  depends_on = [aws_cloudwatch_log_group.app]
+
   source             = "./modules/ai_worker"
   function_name      = var.function_name
   package_path       = "${path.module}/../ai.zip"

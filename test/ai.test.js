@@ -29,6 +29,23 @@ test("meows range from a single word to paragraphs and both list styles", () => 
   assert.match(generate(4, 1), /\n\n1\. Meo.*\n2\. Meo/);
 });
 
+function captureMetrics(t) {
+  const previous = process.env.METRICS_FUNCTION_NAME;
+  process.env.METRICS_FUNCTION_NAME = "test-worker";
+  t.after(() => {
+    if (previous === undefined) delete process.env.METRICS_FUNCTION_NAME;
+    else process.env.METRICS_FUNCTION_NAME = previous;
+  });
+  const events = [];
+  const write = process.stdout.write.bind(process.stdout);
+  t.mock.method(process.stdout, "write", (line, ...args) => {
+    if (typeof line !== "string" || !line.startsWith('{"_aws":')) return write(line, ...args);
+    events.push(JSON.parse(line));
+    return true;
+  });
+  return events;
+}
+
 function setup(t, failure) {
   const sql = new DatabaseSync(":memory:");
   t.after(() => sql.close());
@@ -63,7 +80,13 @@ function setup(t, failure) {
 
 test("worker saves before publishing, streams exact text and ignores redelivery", async t => {
   const { event, chunks, replies } = setup(t);
+  const events = captureMetrics(t);
   await handler(event);
+  assert.deepEqual(events.map(e => e.Operation), ["MeowGeneration", "D1Query", "RedisPublish", "RedisStream"]);
+  const publish = events[2];
+  assert.equal(publish.Duration.length, chunks.length);
+  assert.ok(publish.Duration.every(ms => Number.isFinite(ms) && ms >= 0));
+  assert.equal(publish.Failures, 0);
   await handler(event);
   assert.equal(replies().length, 1);
   assert.equal(replies()[0].chat_id, "chat");
@@ -93,7 +116,14 @@ test("invalid JSON throws before any SDK call", async () => {
 for (const failure of ["query", "chunk", "done"]) {
   test(`worker throws when ${failure} fails`, async t => {
     const { event, replies, chunks } = setup(t, failure);
+    const events = captureMetrics(t);
     await assert.rejects(handler(event), failure === "query" ? /D1 failed/ : /publish failed/);
+    const publishes = events.filter(e => e.Operation === "RedisPublish");
+    assert.equal(publishes.length, failure === "query" ? 0 : 1);
+    if (publishes.length) {
+      assert.equal(publishes[0].Failures, 1);
+      assert.equal(publishes[0].Duration.length, chunks.length + 1);
+    }
     assert.equal(replies().length, failure === "query" ? 0 : 1);
     assert.equal(chunks.length > 0, failure === "done");
   });

@@ -138,7 +138,6 @@ messages.post("/", json(), async (req, res) => {
   }));
 
   if (queueError) {
-    console.error("SQS delivery failed", messageId);
     return fail("queue_failed");
   }
   startStream();
