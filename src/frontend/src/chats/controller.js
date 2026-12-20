@@ -4,63 +4,63 @@ export class ChatController {
     this.view = view;
   }
 
-  async start({ onSelect, matches, run, navigate, initialId }) {
+  async initializeChats({ onSelect, matches, run, navigate, initialId }) {
     this.navigate = navigate;
     this.onSelect = onSelect;
     this.matches = matches;
     this.run = run;
-    this.view.bind({ select: this.select, search: this.search });
+    this.view.bindChatEvents({ select: this.selectChat, search: this.renderChats });
     await run(async () => {
-      const error = await this.model.load();
-      this.search();
-      if (error) return this.view.error('Could not load chats. Reload to retry.');
-      if (initialId) await this.restore(initialId);
+      const error = await this.model.getChats();
+      this.renderChats();
+      if (error) return this.view.renderError('Could not load chats. Reload to retry.');
+      if (initialId) await this.restoreChat(initialId);
     });
   }
 
-  search = () => {
-    const chats = this.model.search(this.view.searchText(), this.matches);
-    this.view.renderHistory(chats, this.model.current, this.select, this.remove);
+  renderChats = () => {
+    const chats = this.model.filterChats(this.view.getSearchText(), this.matches);
+    this.view.renderChats(chats, this.model.current, this.selectChat, this.deleteChat);
   };
 
-  async activate(name) {
-    const [chat, error] = await this.model.activate(name);
+  async getOrCreateChat(name) {
+    const [chat, error] = await this.model.getOrCreateChat(name);
     if (error) {
-      this.view.error('Could not create the chat. Try sending again.');
+      this.view.renderError('Could not create the chat. Try sending again.');
       return null;
     }
     this.view.resetSidebar();
-    this.search();
+    this.renderChats();
     this.navigate(chat);
     return chat;
   }
 
-  async restore(id) {
-    const chat = id ? this.model.find(id) : null;
+  async restoreChat(id) {
+    const chat = id ? this.model.findCachedChat(id) : null;
     if (id && !chat) {
-      await this.open(null, true);
-      this.view.error('Chat unavailable.');
+      await this.openChat(null, true);
+      this.view.renderError('Chat unavailable.');
       return;
     }
-    await this.open(chat, true);
+    await this.openChat(chat, true);
   }
 
-  async open(chat, replace = false) {
-    if ((chat && await this.model.refresh(chat)) || await this.onSelect(chat)) {
+  async openChat(chat, replace = false) {
+    if ((chat && await this.model.getChat(chat)) || await this.onSelect(chat)) {
       this.navigate(this.model.current, true);
-      return this.view.error('Could not open this chat.');
+      return this.view.renderError('Could not open this chat.');
     }
     this.model.current = chat;
     this.navigate(chat, replace);
     this.view.resetSidebar();
-    this.search();
+    this.renderChats();
   }
 
-  select = chat => this.run(() => this.open(chat));
+  selectChat = chat => this.run(() => this.openChat(chat));
 
-  remove = chat => this.run(async () => {
-    if (await this.model.remove(chat)) return this.view.error('Could not delete this chat.');
-    if (chat === this.model.current) await this.open(null, true);
-    else this.search();
+  deleteChat = chat => this.run(async () => {
+    if (await this.model.deleteChat(chat)) return this.view.renderError('Could not delete this chat.');
+    if (chat === this.model.current) await this.openChat(null, true);
+    else this.renderChats();
   });
 }

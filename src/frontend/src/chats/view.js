@@ -3,12 +3,12 @@ const get = id => document.getElementById(id);
 export class ChatView {
   #mobile = matchMedia('(max-width:760px)');
 
-  openPopover() {
+  getOpenPopover() {
     return get('sidebar').querySelector(':popover-open');
   }
 
-  sidebar(open, animate = true) {
-    if (!open) this.openPopover()?.hidePopover();
+  renderSidebar(open, animate = true) {
+    if (!open) this.getOpenPopover()?.hidePopover();
     document.body.classList.toggle('animate-sidebar', animate);
     document.body.classList.toggle('closed', !open);
     get('sidebar').inert = !open;
@@ -16,13 +16,13 @@ export class ChatView {
     document.querySelector('main').inert = this.#mobile.matches && open;
   }
 
-  bind({ select, search }) {
-    this.sidebar(!this.#mobile.matches, false);
-    this.#mobile.onchange = () => this.sidebar(!this.#mobile.matches, false);
-    get('expand').onclick = () => { this.sidebar(true); get('search').focus({ preventScroll: true }); };
-    get('collapse').onclick = get('shade').onclick = () => this.sidebar(false);
+  bindChatEvents({ select, search }) {
+    this.renderSidebar(!this.#mobile.matches, false);
+    this.#mobile.onchange = () => this.renderSidebar(!this.#mobile.matches, false);
+    get('expand').onclick = () => { this.renderSidebar(true); get('search').focus({ preventScroll: true }); };
+    get('collapse').onclick = get('shade').onclick = () => this.renderSidebar(false);
     document.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && this.#mobile.matches && !this.openPopover()) this.sidebar(false);
+      if (event.key === 'Escape' && this.#mobile.matches && !this.getOpenPopover()) this.renderSidebar(false);
     });
 
     get('new').onclick = get('compose').onclick = () => select(null);
@@ -30,21 +30,21 @@ export class ChatView {
   }
 
   resetSidebar() {
-    this.openPopover()?.hidePopover();
+    this.getOpenPopover()?.hidePopover();
     get('search').value = '';
-    if (this.#mobile.matches) this.sidebar(false);
+    if (this.#mobile.matches) this.renderSidebar(false);
   }
 
-  searchText() {
+  getSearchText() {
     return get('search').value.trim();
   }
 
-  error(text) {
+  renderError(text) {
     get('request-error').textContent = text;
   }
 
-  renderHistory(chats, current, select, removeChat) {
-    const query = this.searchText();
+  renderChats(chats, current, select, deleteChat) {
+    const query = this.getSearchText();
     const list = get('history');
     list.replaceChildren();
     for (const chat of chats) {
@@ -60,7 +60,7 @@ export class ChatView {
       remove.setAttribute('aria-label', 'Delete ' + link.title);
       remove.onclick = () => {
         if (!confirm('Delete this chat?')) return;
-        removeChat(chat);
+        deleteChat(chat);
       };
       item.append(link, remove);
       list.append(item);

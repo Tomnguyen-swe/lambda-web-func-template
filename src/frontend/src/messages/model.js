@@ -27,31 +27,31 @@ async function* records(response) {
 export class MessageModel {
   #threads = new WeakMap();
 
-  list(chat) {
+  getCachedMessages(chat) {
     return this.#threads.get(chat) ?? [];
   }
 
-  matches(chat, term) {
-    return this.list(chat).some(row => row.message.toLowerCase().includes(term));
+  matchesMessage(chat, term) {
+    return this.getCachedMessages(chat).some(row => row.message.toLowerCase().includes(term));
   }
 
-  examplePrompt(key) {
+  getExamplePrompt(key) {
     return examples[key];
   }
 
-  async load(chat) {
+  async getMessages(chat) {
     const [rows, error] = await https('/api/v1/messages?chat_id=' + encodeURIComponent(chat.id));
     if (!error) this.#threads.set(chat, rows.reverse());
     return error;
   }
 
-  stop() {
+  stopReplyStream() {
     this.stream?.abort();
     this.stream = null;
   }
 
-  async send(chat, message) {
-    this.stop();
+  async createMessage(chat, message) {
+    this.stopReplyStream();
     const stream = new AbortController();
     this.stream = stream;
     let replies;
@@ -68,13 +68,13 @@ export class MessageModel {
       return first.value;
     });
     if (error) return [null, error];
-    const messages = this.list(chat);
+    const messages = this.getCachedMessages(chat);
     messages.push(row);
     this.#threads.set(chat, messages);
-    return [row, null, replies && this.listen(replies, messages, stream)];
+    return [row, null, replies && this.streamReplies(replies, messages, stream)];
   }
 
-  async *listen(replies, messages, stream) {
+  async *streamReplies(replies, messages, stream) {
     const reply = { role: 'assistant', message: '' };
     try {
       for await (const record of replies) {

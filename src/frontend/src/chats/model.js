@@ -12,23 +12,23 @@ export class ChatModel {
   #chats = [];
   current = null;
 
-  async load() {
+  async getChats() {
     const [rows, error] = await https(url);
     if (!error) this.#chats = rows;
     return error;
   }
 
-  find(id) {
+  findCachedChat(id) {
     return this.#chats.find(chat => chat.id === id);
   }
 
-  search(query, matches) {
+  filterChats(query, matches) {
     const term = query.trim().toLowerCase();
     return this.#chats.filter(chat => !term ||
       (chat.name ?? 'New chat').toLowerCase().includes(term) || matches(chat, term));
   }
 
-  async activate(name) {
+  async getOrCreateChat(name) {
     if (this.current) return [this.current, null];
     const [chat, error] = await https(url, createOptions(name));
     if (!error) {
@@ -38,13 +38,13 @@ export class ChatModel {
     return [chat, error];
   }
 
-  async refresh(chat) {
+  async getChat(chat) {
     const [row, error] = await https(path(chat));
     if (!error) Object.assign(chat, row);
     return error;
   }
 
-  async remove(chat) {
+  async deleteChat(chat) {
     const [, error] = await https(path(chat), { method: 'DELETE' }, () => null);
     if (!error) this.#chats = this.#chats.filter(item => item !== chat);
     return error;

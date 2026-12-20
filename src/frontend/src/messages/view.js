@@ -7,8 +7,8 @@ export class MessageView {
   #prompt = get('prompt');
   #thread = get('thread');
 
-  bind({ submit, chooseExample }) {
-    this.#prompt.oninput = () => this.#updateSendButton();
+  bindMessageEvents({ submit, chooseExample }) {
+    this.#prompt.oninput = () => this.#renderSendButton();
     for (const button of document.querySelectorAll('[data-example]')) {
       button.onclick = () => {
         chooseExample(button.dataset.example);
@@ -20,24 +20,24 @@ export class MessageView {
     };
   }
 
-  setPrompt(text) {
+  renderPrompt(text) {
     this.#prompt.value = text;
-    this.#updateSendButton();
+    this.#renderSendButton();
     this.#prompt.focus();
   }
 
-  setBusy(busy) {
+  renderBusyState(busy) {
     this.#prompt.readOnly = busy;
     get('suggestions').inert = busy;
     get('composer').setAttribute('aria-busy', String(busy));
-    this.#updateSendButton();
+    this.#renderSendButton();
   }
 
-  error(text) {
+  renderError(text) {
     get('request-error').textContent = text;
   }
 
-  showTitle(chat) {
+  renderChatTitle(chat) {
     get('title').textContent = chat?.name ?? 'New chat';
   }
 
@@ -86,7 +86,7 @@ export class MessageView {
     return message;
   }
 
-  beginReply() {
+  renderReplyStream() {
     const thread = this.#thread;
     const element = this.renderMessage({ role: 'assistant', message: '' });
     const article = element.parentElement;
@@ -141,17 +141,17 @@ export class MessageView {
     };
   }
 
-  #updateSendButton() {
+  #renderSendButton() {
     get('send').disabled = this.#prompt.readOnly || !this.#prompt.value.trim();
   }
 
-  renderThread(chat, messages) {
+  renderMessages(chat, messages) {
     document.body.classList.toggle('active', messages.length > 0);
-    this.showTitle(chat);
+    this.renderChatTitle(chat);
     this.#thread.replaceChildren();
     messages.forEach(message => this.renderMessage(message));
     this.#prompt.value = '';
-    this.#updateSendButton();
+    this.#renderSendButton();
     this.#thread.scrollTop = this.#thread.scrollHeight;
     this.#prompt.focus();
   }

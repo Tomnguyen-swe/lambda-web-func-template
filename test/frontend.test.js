@@ -28,25 +28,26 @@ test('frontend tuples handle HTTP, JSON, network and synchronous failures', asyn
 function createView() {
   return {
     query: '',
-    bind(events) { this.events = events; },
-    searchText() { return this.query; },
-    setPrompt(text) { this.prompt = text; },
-    renderHistory(chats, selected, select, remove) {
+    bindChatEvents(events) { this.events = events; },
+    bindMessageEvents(events) { this.events = events; },
+    getSearchText() { return this.query; },
+    renderPrompt(text) { this.prompt = text; },
+    renderChats(chats, selected, select, remove) {
       Object.assign(this, { chats, selected, select, remove });
     },
-    showTitle(chat) { this.title = chat?.name; },
-    error(text) { this.failure = text; },
+    renderChatTitle(chat) { this.title = chat?.name; },
+    renderError(text) { this.failure = text; },
     resetSidebar() { this.query = ''; },
-    renderThread(chat, messages) { this.chat = chat; this.messages = messages; },
+    renderMessages(chat, messages) { this.chat = chat; this.messages = messages; },
     bindThemeToggle() { this.themeBound = true; },
-    showProfile(name) { this.name = name; },
+    renderProfile(name) { this.name = name; },
   };
 }
 
 test('account controller loads the profile', async t => {
   const request = t.mock.method(globalThis, 'fetch', async () => Response.json({ name: 'Viet' }));
   const view = createView();
-  await new AccountController(new AccountModel(), view).start();
+  await new AccountController(new AccountModel(), view).initializeAccount();
   assert.equal(request.mock.calls[0].arguments[0], '/api/v1/auth/me');
   assert.equal(view.name, 'Viet');
 });
@@ -67,13 +68,13 @@ async function setup(t, respond) {
   const messages = new MessageController(model, thread);
   const run = action => action();
   const routes = [];
-  await chats.start({
+  await chats.initializeChats({
     navigate: chat => routes.push(chat?.id ?? null),
     run,
-    onSelect: chat => messages.open(chat),
-    matches: (chat, term) => model.matches(chat, term),
+    onSelect: chat => messages.openMessages(chat),
+    matches: (chat, term) => model.matchesMessage(chat, term),
   });
-  messages.start({ run, activateChat: title => chats.activate(title) });
+  messages.initializeMessages({ run, getOrCreateChat: title => chats.getOrCreateChat(title) });
   return { sidebar, thread, messages, calls, routes, chats };
 }
 
@@ -156,7 +157,7 @@ test('saved chats load their history, support search and delete', async t => {
 test('profile failures leave the default name and theme toggle usable', async t => {
   t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 502 }));
   const view = createView();
-  await new AccountController(new AccountModel(), view).start();
+  await new AccountController(new AccountModel(), view).initializeAccount();
   assert.equal(view.name, undefined);
   assert.equal(view.themeBound, true);
 });
@@ -167,12 +168,12 @@ test('history navigation restores saved conversations and clears unavailable one
     return Response.json({ ...body, id: 'saved-chat', name: 'saved' });
   });
   await thread.events.submit('saved');
-  await chats.restore(null);
+  await chats.restoreChat(null);
   assert.equal(thread.chat, null);
-  await chats.restore('saved-chat');
+  await chats.restoreChat('saved-chat');
   assert.equal(sidebar.selected.id, 'saved-chat');
   assert.equal(thread.messages[0].message, 'saved');
-  await chats.restore('missing');
+  await chats.restoreChat('missing');
   assert.equal(routes.at(-1), null);
   assert.equal(sidebar.selected, null);
   assert.ok(sidebar.failure);
@@ -185,7 +186,7 @@ test('renders fragmented reply chunks before the POST ends and stops on navigati
     url === '/api/v1/chats' ? Response.json({ id: 'chat' }) :
       new Response(body, { headers: { 'Content-Type': 'application/x-ndjson' } }));
   const updates = [];
-  thread.beginReply = () => ({ update: text => updates.push(text), finish() {} });
+  thread.renderReplyStream = () => ({ update: text => updates.push(text), finish() {} });
   const encode = text => new TextEncoder().encode(text);
   writer.enqueue(encode('{"id":"saved","message":"Hi","role":"user"}\n{"chu'));
   await thread.events.submit('Hi');
@@ -207,7 +208,7 @@ test('done ends a reply without displaying the completion event', async t => {
       new Response('{"id":"saved","message":"Hi","role":"user"}\n{"chunk":"Meow"}\n{"type":"done"}\n',
         { headers: { 'Content-Type': 'application/x-ndjson' } }));
   let finished = false;
-  thread.beginReply = () => ({ update() {}, finish() { finished = true; } });
+  thread.renderReplyStream = () => ({ update() {}, finish() { finished = true; } });
   await thread.events.submit('Hi');
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(thread.failure, undefined);
@@ -242,7 +243,7 @@ test('live reply paints before done, preserves scroll position and finishes in o
   const render = t.mock.method(view, 'renderMessage', () => ({
     parentElement: article, append(node) { assert.equal(node, output); },
   }));
-  const stream = view.beginReply();
+  const stream = view.renderReplyStream();
   const first = 'Meooooow, meow!';
   stream.update(first);
   const now = performance.now();

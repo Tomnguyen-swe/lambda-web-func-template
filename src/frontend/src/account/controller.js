@@ -4,9 +4,9 @@ export class AccountController {
     this.view = view;
   }
 
-  async start() {
+  async initializeAccount() {
     this.view.bindThemeToggle();
-    const [profile, error] = await this.model.loadProfile();
-    if (!error && profile?.name) this.view.showProfile(profile.name);
+    const [profile, error] = await this.model.getProfile();
+    if (!error && profile?.name) this.view.renderProfile(profile.name);
   }
 }

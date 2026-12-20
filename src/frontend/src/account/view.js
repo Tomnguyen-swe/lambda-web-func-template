@@ -19,7 +19,7 @@ export class AccountView {
     };
   }
 
-  showProfile(name) {
+  renderProfile(name) {
     get('display-name').textContent = name;
     get('avatar').setAttribute('aria-label', 'Account menu for ' + name);
   }

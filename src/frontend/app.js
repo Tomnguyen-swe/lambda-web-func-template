@@ -33,7 +33,7 @@ function restoreLocation() {
     restorePending = true;
     return;
   }
-  run(() => chats.restore(chatId()));
+  run(() => chats.restoreChat(chatId()));
 }
 
 window.addEventListener('popstate', restoreLocation);
@@ -42,12 +42,12 @@ async function run(action) {
   if (pending) return;
   pending = true;
   document.getElementById('request-error').textContent = '';
-  threadView.setBusy(true);
+  threadView.renderBusyState(true);
   try {
     await action();
   } finally {
     pending = false;
-    threadView.setBusy(false);
+    threadView.renderBusyState(false);
     if (restorePending) {
       restorePending = false;
       restoreLocation();
@@ -55,14 +55,14 @@ async function run(action) {
   }
 }
 
-chats.start({
+chats.initializeChats({
   initialId: chatId(),
   navigate,
   run,
-  onSelect: (chat) => messages.open(chat),
-  matches: (chat, term) => threads.matches(chat, term),
+  onSelect: (chat) => messages.openMessages(chat),
+  matches: (chat, term) => threads.matchesMessage(chat, term),
 });
 
-messages.start({ run, activateChat: (title) => chats.activate(title) });
+messages.initializeMessages({ run, getOrCreateChat: (title) => chats.getOrCreateChat(title) });
 
-new AccountController(new AccountModel(), new AccountView()).start();
+new AccountController(new AccountModel(), new AccountView()).initializeAccount();
