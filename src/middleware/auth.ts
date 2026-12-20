@@ -39,7 +39,8 @@ auth.use((req, res, next) => {
 // verifier in a 10-minute cookie and send Cognito the verifier’s SHA-256 challenge.
 auth.get("/api/v1/auth/login", (req, res) => {
   const chatId = typeof req.query.chat === "string" ? chatPath.exec("/c/" + req.query.chat)?.[1] : undefined;
-  const state = randomBytes(32).toString("base64url");
+  // Mark the retry in state so blocked cookies cannot cause a redirect loop.
+  const state = (req.query.retry === "1" ? "retry-" : "") + randomBytes(32).toString("base64url");
   const verifier = randomBytes(32).toString("base64url");
   res.cookie(attempt, [state, verifier, chatId].join("."), { ...options, maxAge: 600000 });
   const query = new URLSearchParams({
@@ -53,17 +54,23 @@ auth.get("/api/v1/auth/login", (req, res) => {
 // GET /api/v1/auth/callback completes the login started by this browser.
 // Match state before exchanging the authorization code with the original PKCE verifier.
 auth.get(callback, async (req, res) => {
-  const [state, verifier, chatId] = cookie(req, attempt)?.split(".") ?? [];
-  res.clearCookie(attempt, options);
-  if (!state || !verifier || state !== req.query.state || typeof req.query.code !== "string") {
+  const login = cookie(req, attempt);
+  const { state: returnedState, code, error: providerError } = req.query;
+  if (!login && providerError === undefined && typeof code === "string" && code &&
+      typeof returnedState === "string" && returnedState && !returnedState.startsWith("retry-")) {
+    return void res.redirect(303, "/api/v1/auth/login?retry=1");
+  }
+  const [state, verifier, chatId] = login?.split(".") ?? [];
+  if (!state || !verifier || state !== returnedState || typeof code !== "string" || !code || providerError !== undefined) {
     return void res.status(400).send('Invalid or expired login. <a href="/">Try again</a>');
   }
+  res.clearCookie(attempt, options);
   try {
     const [tokens, error] = await https<{ access_token?: string }>(domain + "/oauth2/token", {
       method: "POST", signal: AbortSignal.timeout(8000), redirect: "error",
       body: new URLSearchParams({
         grant_type: "authorization_code", client_id: clientId, redirect_uri: redirectUri,
-        code: req.query.code, code_verifier: verifier
+        code, code_verifier: verifier
       })
     });
     if (error && !(error instanceof HttpError)) throw error;
