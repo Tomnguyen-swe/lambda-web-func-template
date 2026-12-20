@@ -84,6 +84,12 @@ the frontend or API. Sign out clears the browser cookie and ends Cognito managed
 The app requests a new login when the access token expires. The Cognito browser
 session may still allow automatic sign-in.
 
+The [auth module](terraform/modules/auth) manages the Cognito user pool, app
+client, sign-in domains, branding and Google identity provider. Its nested
+[link_google module](terraform/modules/auth/link_google) manages the pre-sign-up
+Lambda and its permissions. The [DNS module](terraform/modules/dns) manages
+the certificate and DNS records for `auth.catgpt.stream`.
+
 Terraform derives the production callback and logout URLs from the domain in
 `terraform/modules/dns/variables.tf`. The public origin is `https://catgpt.stream` and CloudFront
 redirects `www` to that host before login.

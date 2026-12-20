@@ -19,6 +19,6 @@ variable "endpoint_domain_name" {
   type = string
 }
 
-variable "user_pool_id" {
+variable "auth_distribution" {
   type = string
 }

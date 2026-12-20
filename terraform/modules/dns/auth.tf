@@ -32,22 +32,17 @@ resource "aws_acm_certificate_validation" "auth" {
   validation_record_fqdns = [cloudflare_dns_record.auth_validation.name]
 }
 
-resource "aws_cognito_user_pool_domain" "auth" {
-  domain                = local.auth_domain
-  user_pool_id          = var.user_pool_id
-  certificate_arn       = aws_acm_certificate_validation.auth.certificate_arn
-  managed_login_version = 2
-
-  # Cognito checks that the parent domain resolves on first deployment.
+# Cognito checks that the parent domain resolves on first deployment.
+output "auth_certificate_arn" {
+  value      = aws_acm_certificate_validation.auth.certificate_arn
   depends_on = [cloudflare_dns_record.site]
-
 }
 
 resource "cloudflare_dns_record" "auth" {
   zone_id = data.cloudflare_zone.site.id
   name    = local.auth_domain
   type    = "CNAME"
-  content = aws_cognito_user_pool_domain.auth.cloudfront_distribution
+  content = var.auth_distribution
   ttl     = 300
   proxied = false
 }

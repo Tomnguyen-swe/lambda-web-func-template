@@ -46,10 +46,9 @@ resource "aws_cognito_user_pool" "app" {
 }
 
 locals {
-  app_origin = "https://${module.dns.domain}"
-  origins    = [local.app_origin, "http://localhost:3000"]
+  origins = [var.app_origin, "http://localhost:3000"]
   auth_environment = {
-    COGNITO_DOMAIN        = "https://${module.dns.auth_domain}"
+    COGNITO_DOMAIN        = "https://${var.auth_domain}"
     COGNITO_ISSUER        = "https://${aws_cognito_user_pool.app.endpoint}"
     COGNITO_CLIENT_ID     = aws_cognito_user_pool_client.web.id
     COGNITO_PROFILE_SCOPE = "true"
@@ -155,11 +154,9 @@ resource "aws_cognito_managed_login_branding" "web" {
   depends_on = [aws_cognito_user_pool_domain.login]
 }
 
-output "managed_login_url" {
-  description = "Start managed login through the app to initialize PKCE."
-  value       = "${local.app_origin}/"
-}
-
-output "auth_environment" {
-  value = local.auth_environment
+resource "aws_cognito_user_pool_domain" "auth" {
+  domain                = var.auth_domain
+  user_pool_id          = aws_cognito_user_pool.app.id
+  certificate_arn       = var.auth_certificate_arn
+  managed_login_version = 2
 }

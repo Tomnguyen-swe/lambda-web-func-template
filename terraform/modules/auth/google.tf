@@ -1,26 +1,15 @@
-variable "google_client_id" {
-  type    = string
-  default = ""
-}
-
-variable "google_client_secret" {
-  type      = string
-  sensitive = true
-  default   = ""
-}
-
 locals {
   google_enabled = var.google_client_id != ""
 }
 
 module "link_google" {
-  depends_on = [module.monitoring.log_group_names]
+  depends_on = [var.log_group_names]
 
-  source             = "./modules/link_google"
+  source             = "./link_google"
   count              = local.google_enabled ? 1 : 0
   function_name      = var.function_name
-  package_path       = "${path.module}/../link-google.zip"
-  assume_role_policy = aws_iam_role.web.assume_role_policy
+  package_path       = var.package_path
+  assume_role_policy = var.assume_role_policy
   user_pool_arn      = aws_cognito_user_pool.app.arn
 }
 

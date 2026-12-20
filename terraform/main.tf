@@ -15,6 +15,7 @@ variable "ai_worker_enabled" {
 }
 
 locals {
+  app_origin = "https://${module.dns.domain}"
   worker_environment = {
     UPSTASH_REDIS_REST_URL   = var.upstash_redis_rest_url
     UPSTASH_REDIS_REST_TOKEN = var.upstash_redis_rest_token
@@ -111,7 +112,7 @@ resource "aws_lambdaweb_function_revision" "app" {
 
   service_config {
     execution_role_arn = aws_iam_role.web.arn
-    environment_variables = merge(local.auth_environment, local.worker_environment, {
+    environment_variables = merge(module.auth.auth_environment, local.worker_environment, {
       AWS_LAMBDA_NODEJS_ENTRYPOINT = "src/index.js"
       METRICS_FUNCTION_NAME        = var.function_name
       AI_QUEUE_URL                 = module.ai_worker.queue_url
@@ -190,7 +191,7 @@ module "dns" {
     cloudflare = cloudflare
   }
 
-  user_pool_id         = aws_cognito_user_pool.app.id
+  auth_distribution    = module.auth.auth_distribution
   function_name        = var.function_name
   function_arn         = aws_lambdaweb_function.web.arn
   endpoint_arn         = aws_lambdaweb_function_endpoint.dev.arn
@@ -207,8 +208,8 @@ module "monitoring" {
   function_name  = var.function_name
   endpoint_name  = aws_lambdaweb_function_endpoint.dev.endpoint_name
   ai_name        = module.ai_worker.function_name
-  google_enabled = local.google_enabled
-  google_name    = one(module.link_google[*].function_name)
+  google_enabled = module.auth.google_enabled
+  google_name    = module.auth.google_name
 }
 
 # Adopt log groups that Lambda created before Terraform managed them.
@@ -216,4 +217,27 @@ import {
   for_each = module.monitoring.existing_log_groups
   to       = module.monitoring.aws_cloudwatch_log_group.app[each.key]
   id       = each.value
+}
+
+module "auth" {
+  source = "./modules/auth"
+
+  function_name        = var.function_name
+  package_path         = "${path.module}/../link-google.zip"
+  assume_role_policy   = aws_iam_role.web.assume_role_policy
+  app_origin           = local.app_origin
+  auth_domain          = module.dns.auth_domain
+  auth_certificate_arn = module.dns.auth_certificate_arn
+  log_group_names      = module.monitoring.log_group_names
+  google_client_id     = var.google_client_id
+  google_client_secret = var.google_client_secret
+}
+
+output "managed_login_url" {
+  description = "Start managed login through the app to initialize PKCE."
+  value       = "${local.app_origin}/"
+}
+
+output "auth_environment" {
+  value = module.auth.auth_environment
 }
