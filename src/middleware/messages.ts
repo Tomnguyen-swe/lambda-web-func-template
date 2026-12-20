@@ -1,38 +1,138 @@
 import { randomUUID } from "node:crypto";
 import { json, Router } from "express";
 import { query } from "../lib/cloudflare.ts";
-import { sendPage } from "../lib/pagination.ts";
+import { redis } from "../lib/redis.ts";
+import { attempt } from "../lib/https.ts";
+import { SendMessageCommand, SQSClient } from "@aws-sdk/client-sqs";
+
+type ReplyEvent = { type: "chunk"; message: string } | { type: "done" };
+
+const sqs = new SQSClient({});
 
 export const messages = Router();
 
-messages.get("/", (req, res) => {
+messages.get("/", async (req, res) => {
   const chatId = req.query.chat_id;
   if (typeof chatId !== "string" || !chatId.trim()) {
     return void res.status(400).json({ error: "chat_id is required" });
   }
-  return sendPage(req, res, "SELECT * FROM vw_messages WHERE user_id = ? AND chat_id = ?", [
-    res.locals.userId, chatId,
-  ]);
+  const [rows, error] = await query(
+    `SELECT m.id, m.message, m.role, m.chat_id, c.user_id, m.date_created, m.date_updated FROM messages m JOIN vw_chats c ON c.id = m.chat_id
+     WHERE c.user_id = ? AND m.chat_id = ? AND m.date_deleted IS NULL
+     ORDER BY m.date_created DESC, m.rowid DESC`,
+    [res.locals.userId, chatId],
+  );
+  if (error) return void res.sendStatus(502);
+  res.json(rows);
 });
-messages.get("/:id", (_req, res) => res.sendStatus(501));
 
 messages.post("/", json(), async (req, res) => {
   const { chat_id: chatId, message } = req.body ?? {};
-  if (typeof chatId !== "string" || !chatId.trim() ||
-      typeof message !== "string" || !message.trim()) {
-    return void res.status(400).json({ error: "chat_id and message are required" });
+  if (
+    typeof chatId !== "string" ||
+    !chatId.trim() ||
+    typeof message !== "string" ||
+    !message.trim()
+  ) {
+    return void res
+      .status(400)
+      .json({ error: "chat_id and message are required" });
   }
 
   // Only the worker writes assistant messages. Check ownership in the insert itself.
+  const messageId = randomUUID();
   const [rows, error] = await query(
     `INSERT INTO messages (id, message, role, chat_id)
      SELECT ?, ?, 'user', id FROM vw_chats WHERE id = ? AND user_id = ?
      RETURNING id, message, role, chat_id, date_created, date_updated`,
-    [randomUUID(), message, chatId, res.locals.userId],
+    [messageId, message, chatId, res.locals.userId],
   );
   if (error) return void res.sendStatus(502);
   if (!rows.length) return void res.sendStatus(404);
-  res.status(201).json(rows[0]);
+
+  if (res.destroyed) return;
+  const saved = rows[0] as object;
+  let unsubscribe: (() => Promise<void>) | undefined;
+  let closed = false;
+  let streaming = false;
+  const ready = Promise.withResolvers<void>();
+  let timeout = setTimeout(() => fail("stream_failed"), 10000);
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    ready.resolve();
+    clearTimeout(timeout);
+    if (unsubscribe) void attempt(unsubscribe);
+  };
+  const fail = (reply_status: "queue_failed" | "stream_failed") => {
+    if (closed) return;
+    cleanup();
+    if (res.destroyed) return;
+    if (streaming) res.end(JSON.stringify({ reply_status }) + "\n");
+    else res.status(201).json({ ...saved, reply_status });
+  };
+  res.once("close", cleanup);
+
+  // A worker can publish before the SQS send promise resolves.
+  const startStream = () => {
+    if (streaming || closed || res.destroyed) return;
+    streaming = true;
+    res.status(201).set({
+      "Content-Type": "application/x-ndjson; charset=utf-8",
+      "Cache-Control": "no-store, no-transform",
+      "X-Accel-Buffering": "no",
+    });
+    res.write(JSON.stringify(saved) + "\n");
+  };
+
+  // Attach listeners before yielding so even an immediate acknowledgment is observed.
+  const [, subscribeError] = await attempt(() => {
+    const subscriber = redis.subscribe<ReplyEvent | string>(messageId);
+    unsubscribe = () => {
+      subscriber.removeAllListeners();
+      return subscriber.unsubscribe();
+    };
+    subscriber.on("error", () => fail("stream_failed"));
+    subscriber.on("subscribe", count => {
+      if (count > 0) ready.resolve();
+    });
+    subscriber.on("message", ({ message }) => {
+      if (closed || res.destroyed) return;
+      startStream();
+      if (typeof message !== "string" && message?.type === "done") {
+        cleanup();
+        return void res.end(JSON.stringify({ type: "done" }) + "\n");
+      }
+      // Accept plain chunks from workers still running during a rollout.
+      const chunk = typeof message === "string" ? message : message?.message;
+      if (typeof chunk !== "string") return fail("stream_failed");
+      if (res.writableLength > 1024 * 1024) return void res.destroy();
+      res.write(JSON.stringify({ chunk }) + "\n");
+    });
+    return ready.promise;
+  });
+  clearTimeout(timeout);
+  if (subscribeError) return fail("stream_failed");
+  if (closed || res.destroyed) return;
+
+  // Cover queue delivery and streaming, including a worker that never publishes.
+  timeout = setTimeout(() => fail("stream_failed"), 60_000);
+  const [, queueError] = await attempt(() => {
+    const queueUrl = process.env.AI_QUEUE_URL;
+    if (!queueUrl) throw new Error("Missing AI_QUEUE_URL");
+    return sqs.send(
+      new SendMessageCommand({
+        QueueUrl: queueUrl,
+        MessageBody: JSON.stringify({ message, message_id: messageId }),
+      }),
+    );
+  });
+
+  if (queueError) {
+    console.error("SQS delivery failed", messageId);
+    return fail("queue_failed");
+  }
+  startStream();
 });
 
 messages.put("/:id", (_req, res) => res.sendStatus(501));

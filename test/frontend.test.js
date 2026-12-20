@@ -3,6 +3,8 @@ import test from 'node:test';
 import { https, attempt, HttpError } from '../src/frontend/src/lib/https.js';
 import { AccountModel } from '../src/frontend/src/account/model.js';
 import { AccountController } from '../src/frontend/src/account/controller.js';
+import { MessageModel } from '../src/frontend/src/messages/model.js';
+import { MessageController } from '../src/frontend/src/messages/controller.js';
 import { ChatModel } from '../src/frontend/src/chats/model.js';
 import { ChatController } from '../src/frontend/src/chats/controller.js';
 
@@ -31,7 +33,10 @@ function createView() {
     renderHistory(chats, selected, select, remove) {
       Object.assign(this, { chats, selected, select, remove });
     },
-    renderChat(chat) { this.chat = chat; this.query = ''; },
+    showTitle(chat) { this.title = chat?.name; },
+    error(text) { this.failure = text; },
+    resetSidebar() { this.query = ''; },
+    renderThread(chat, messages) { this.chat = chat; this.messages = messages; },
     bindThemeToggle() { this.themeBound = true; },
     showProfile(name) { this.name = name; },
   };
@@ -45,38 +50,165 @@ test('account controller loads the profile', async t => {
   assert.equal(view.name, 'Viet');
 });
 
-test('chat controller coordinates chat history, search and deletion', () => {
-  const view = createView();
-  new ChatController(new ChatModel(), view).start();
-  view.events.chooseExample('write');
-  view.events.submit(view.prompt);
-  const first = view.chat;
-  assert.match(first.messages[1].text, /Four paws/);
-  view.events.select(null);
-  view.events.submit('Second');
-  const second = view.chat;
-  assert.deepEqual(view.chats, [second, first]);
-  view.query = 'PAWS';
-  view.events.search();
-  assert.deepEqual(view.chats, [first]);
-  view.select(first);
-  view.events.submit('Follow-up');
-  assert.equal(first.messages.length, 4);
-  assert.deepEqual(view.chats, [first, second]);
-  view.remove(second);
-  assert.equal(view.selected, first);
-  view.remove(first);
-  assert.equal(view.chat, null);
-  assert.deepEqual(view.chats, []);
+async function setup(t, respond) {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, init = {}) => {
+    const method = init.method ?? 'GET';
+    const body = init.body && JSON.parse(init.body);
+    calls.push([method, url, body]);
+    if (method === 'GET' && url === '/api/v1/chats') return Response.json([]);
+    return respond(method, url, body);
+  });
+  const sidebar = createView();
+  const thread = createView();
+  const chats = new ChatController(new ChatModel(), sidebar);
+  const model = new MessageModel();
+  const messages = new MessageController(model, thread);
+  const run = action => action();
+  const routes = [];
+  await chats.start({
+    navigate: chat => routes.push(chat?.id ?? null),
+    run,
+    onSelect: chat => messages.open(chat),
+    matches: (chat, term) => model.matches(chat, term),
+  });
+  messages.start({ run, activateChat: title => chats.activate(title) });
+  return { sidebar, thread, messages, calls, routes, chats };
+}
+
+test('first send creates a named chat, then uses its ID and retains the message UUID', async t => {
+  const ids = [crypto.randomUUID(), crypto.randomUUID()];
+  const chatId = crypto.randomUUID();
+  const { sidebar, thread, messages, calls, routes } = await setup(t, (_, url, body) =>
+    url === '/api/v1/chats' ? Response.json({ id: chatId, ...body }) :
+      Response.json({ id: ids.shift(), role: 'user', ...body }));
+  await sidebar.events.select(null);
+  assert.equal(calls.length, 1);
+  const [first, second] = ids;
+  const text = 'A long message '.repeat(10).trim();
+  await thread.events.submit(text);
+  assert.equal(messages.messageId, first);
+  assert.equal(routes.at(-1), chatId);
+  await thread.events.submit('Follow-up');
+  assert.equal(messages.messageId, second);
+  assert.deepEqual(calls.slice(1), [
+    ['POST', '/api/v1/chats', { name: text }],
+    ['POST', '/api/v1/messages', { chat_id: chatId, message: text }],
+    ['POST', '/api/v1/messages', { chat_id: chatId, message: 'Follow-up' }],
+  ]);
+  assert.deepEqual(thread.messages.map(row => row.message), [text, 'Follow-up']);
+  assert.equal(sidebar.chats.length, 1);
 });
 
-test('profile failures leave the default name and composer usable', async t => {
+test('failed sends preserve the draft and reuse the saved chat on retry', async t => {
+  let fail = true;
+  const { sidebar, thread, messages, calls, routes } = await setup(t, (_, url, body) => {
+    if (url === '/api/v1/chats') return Response.json({ id: 'chat', ...body });
+    return fail ? new Response(null, { status: 502 }) : Response.json({ id: 'saved', ...body });
+  });
+  thread.events.chooseExample('write');
+  await thread.events.submit(thread.prompt);
+  assert.ok(thread.failure);
+  assert.equal(thread.messages, undefined);
+  assert.equal(messages.messageId, null);
+  fail = false;
+  await thread.events.submit(thread.prompt);
+  assert.equal(messages.messageId, 'saved');
+  assert.equal(calls.filter(([m, u]) => m === 'POST' && u === '/api/v1/chats').length, 1);
+  assert.equal(sidebar.selected.id, 'chat');
+});
+
+test('chat creation failure stops before posting a message', async t => {
+  const { sidebar, thread, calls } = await setup(t, () => new Response(null, { status: 502 }));
+  await thread.events.submit('hello');
+  assert.ok(sidebar.failure);
+  assert.equal(calls.length, 2);
+  assert.equal(sidebar.selected, null);
+});
+
+test('saved chats load their history, support search and delete', async t => {
+  const { sidebar, thread, calls } = await setup(t, (method, url, body) => {
+    if (method === 'DELETE') return new Response(null, { status: 204 });
+    if (url.includes('messages?')) return Response.json([
+      { role: 'assistant', message: 'Four paws' }, { role: 'user', message: 'Hello' },
+    ]);
+    return Response.json({ id: 'chat', name: 'Hello', ...body });
+  });
+  await thread.events.submit('Hello');
+  const first = sidebar.selected;
+  await sidebar.events.select(null);
+  await sidebar.select(first);
+  assert.deepEqual(thread.messages.map(m => m.message), ['Hello', 'Four paws']);
+  sidebar.query = 'PAWS';
+  sidebar.events.search();
+  assert.deepEqual(sidebar.chats, [first]);
+  await sidebar.remove(first);
+  assert.equal(thread.chat, null);
+  assert.deepEqual(sidebar.chats, []);
+  assert.deepEqual(calls.slice(-3), [
+    ['GET', '/api/v1/chats/chat', undefined],
+    ['GET', '/api/v1/messages?chat_id=chat', undefined],
+    ['DELETE', '/api/v1/chats/chat', undefined],
+  ]);
+});
+
+test('profile failures leave the default name and theme toggle usable', async t => {
   t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 502 }));
   const view = createView();
   await new AccountController(new AccountModel(), view).start();
   assert.equal(view.name, undefined);
   assert.equal(view.themeBound, true);
-  new ChatController(new ChatModel(), view).start();
-  view.events.submit('hello');
-  assert.equal(view.chat.title, 'hello');
+});
+
+test('history navigation restores saved conversations and clears unavailable ones', async t => {
+  const { sidebar, thread, chats, routes } = await setup(t, (_, url, body) => {
+    if (url.includes('messages?')) return Response.json([{ role: 'user', message: 'saved' }]);
+    return Response.json({ ...body, id: 'saved-chat', name: 'saved' });
+  });
+  await thread.events.submit('saved');
+  await chats.restore(null);
+  assert.equal(thread.chat, null);
+  await chats.restore('saved-chat');
+  assert.equal(sidebar.selected.id, 'saved-chat');
+  assert.equal(thread.messages[0].message, 'saved');
+  await chats.restore('missing');
+  assert.equal(routes.at(-1), null);
+  assert.equal(sidebar.selected, null);
+  assert.ok(sidebar.failure);
+});
+
+test('renders fragmented reply chunks before the POST ends and stops on navigation', async t => {
+  let writer;
+  const body = new ReadableStream({ start(controller) { writer = controller; } });
+  const { thread, messages, sidebar } = await setup(t, (_, url) =>
+    url === '/api/v1/chats' ? Response.json({ id: 'chat' }) :
+      new Response(body, { headers: { 'Content-Type': 'application/x-ndjson' } }));
+  const updates = [];
+  thread.updateReply = reply => updates.push(reply.message);
+  const encode = text => new TextEncoder().encode(text);
+  writer.enqueue(encode('{"id":"saved","message":"Hi","role":"user"}\n{"chu'));
+  await thread.events.submit('Hi');
+  assert.equal(messages.messageId, 'saved');
+  const signal = messages.model.stream.signal;
+  writer.enqueue(encode('nk":"Hi"}\n{"chunk":" there"}\n'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(updates, ['Hi', 'Hi there']);
+  assert.equal(thread.messages.length, 2);
+  assert.equal(signal.aborted, false);
+  await sidebar.events.select(null);
+  assert.equal(signal.aborted, true);
+  writer.close();
+});
+
+test('done ends a reply without displaying the completion event', async t => {
+  const { thread, messages } = await setup(t, (_, url) =>
+    url === '/api/v1/chats' ? Response.json({ id: 'chat' }) :
+      new Response('{"id":"saved","message":"Hi","role":"user"}\n{"chunk":"Meow"}\n{"type":"done"}\n',
+        { headers: { 'Content-Type': 'application/x-ndjson' } }));
+  thread.updateReply = () => {};
+  await thread.events.submit('Hi');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(thread.failure, undefined);
+  assert.equal(messages.model.stream, null);
+  assert.deepEqual(thread.messages.map(row => row.message), ['Hi', 'Meow']);
 });

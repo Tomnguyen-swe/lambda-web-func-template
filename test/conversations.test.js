@@ -4,9 +4,14 @@ import { IncomingMessage, ServerResponse } from "node:http";
 import { Socket } from "node:net";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { SQSClient, SendMessageCommand } from "@aws-sdk/client-sqs";
+import { EventEmitter } from "node:events";
 import express from "express";
 
 Object.assign(process.env, {
+  UPSTASH_REDIS_REST_URL: "https://redis.example.com",
+  UPSTASH_REDIS_REST_TOKEN: "test",
+  AI_QUEUE_URL: "https://sqs.us-west-2.amazonaws.com/123456789012/test",
   CLOUDFLARE_API_TOKEN: "test",
   CLOUDFLARE_ID: "account",
   CLOUDFLARE_D1_DB_ID: "database",
@@ -14,6 +19,7 @@ Object.assign(process.env, {
 const { cloudflare } = await import("../src/lib/cloudflare.ts");
 const { chats } = await import("../src/middleware/chats.ts");
 
+const { redis } = await import("../src/lib/redis.ts");
 const { messages } = await import("../src/middleware/messages.ts");
 
 const app = express();
@@ -38,12 +44,23 @@ async function request(method, path, body, user = "alice") {
   }
   req.push(null);
   const res = new ServerResponse(req);
+  const records = [];
+  let ended = false;
   const data = await new Promise(resolve => {
-    res.end = resolve;
+    res.write = line => {
+      records.push(JSON.parse(line));
+      resolve();
+      return true;
+    };
+    res.end = data => {
+      if (records.length && data) records.push(JSON.parse(data));
+      ended = true;
+      resolve(data);
+    };
     app(req, res);
   });
+  if (records.length) return { status: res.statusCode, body: records[0], records, res, ended: () => ended };
   return {
-    ...(res.hasHeader("X-Next-Cursor") && { cursor: res.getHeader("X-Next-Cursor") }),
     status: res.statusCode,
     body: res.getHeader("content-type")?.includes("application/json") ? JSON.parse(data) : data,
   };
@@ -63,18 +80,103 @@ test("message creation ignores spoofed roles and only writes to owned active cha
   const sql = setupDatabase(t);
   sql.exec("INSERT INTO chats(id,name,user_id) VALUES ('chat','Test','alice')");
   const payload = { chat_id: "chat", message: "Hello", role: "assistant", user_id: "alice" };
+  const jobs = [];
+  const subscriber = new EventEmitter();
+  subscriber.unsubscribe = t.mock.fn(async () => {});
+  const subscribe = t.mock.method(redis, "subscribe", () => subscriber);
+  t.mock.method(SQSClient.prototype, "send", async command => {
+    jobs.push(command);
+    subscriber.emit("message", { message: { type: "chunk", message: "Hi" } });
+  });
   const post = (body, user) => request("POST", "/messages", body, user);
   assert.equal((await post(payload, "bob")).status, 404);
   assert.equal((await post({ ...payload, chat_id: "missing" })).status, 404);
   assert.equal((await post({ ...payload, message: "  " })).status, 400);
-  const created = await post(payload);
+  const pending = post(payload);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(subscribe.mock.callCount(), 1);
+  assert.equal(jobs.length, 0);
+  subscriber.emit("subscribe", 1);
+  const created = await pending;
   assert.equal(created.status, 201);
+  assert.equal(jobs.length, 1);
+  assert.ok(jobs[0] instanceof SendMessageCommand);
+  assert.equal(jobs[0].input.QueueUrl, process.env.AI_QUEUE_URL);
+  assert.deepEqual(JSON.parse(jobs[0].input.MessageBody), { message: "Hello", message_id: created.body.id });
+  assert.deepEqual(subscribe.mock.calls.map(call => call.arguments), [[created.body.id]]);
+  assert.match(created.res.getHeader("content-type"), /application\/x-ndjson/);
+  subscriber.emit("message", { message: " there!\n" });
+  assert.deepEqual(created.records.slice(1), [{ chunk: "Hi" }, { chunk: " there!\n" }]);
+  assert.equal(created.ended(), false);
+  subscriber.emit("message", { message: { type: "done" } });
+  assert.equal(created.ended(), true);
+  assert.deepEqual(created.records.at(-1), { type: "done" });
+  created.res.emit("close");
+  assert.equal(subscriber.unsubscribe.mock.callCount(), 1);
+  assert.equal(subscriber.listenerCount("message"), 0);
+  assert.equal(created.body.reply_status, undefined);
+  assert.equal(created.body.reply, undefined);
   assert.equal(created.body.role, "user");
   assert.equal(created.body.message, "Hello");
   assert.equal((await request("DELETE", "/chats/chat")).status, 204);
   assert.equal((await post(payload)).status, 404);
   assert.deepEqual(sql.prepare("SELECT role FROM messages").all().map(row => row.role), ["user"]);
 });
+
+test("an unfinished reply times out and releases Redis after 60 seconds", async t => {
+  const sql = setupDatabase(t);
+  sql.exec("INSERT INTO chats(id,user_id) VALUES ('chat','alice')");
+  const subscriber = new EventEmitter();
+  subscriber.unsubscribe = t.mock.fn(async () => {});
+  t.mock.method(redis, "subscribe", () => subscriber);
+  t.mock.method(SQSClient.prototype, "send", async () => {});
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const pending = request("POST", "/messages", { chat_id: "chat", message: "Hello" });
+  await new Promise(resolve => setImmediate(resolve));
+  subscriber.emit("subscribe", 1);
+  const response = await pending;
+  t.mock.timers.tick(59999);
+  assert.equal(response.ended(), false);
+  t.mock.timers.tick(1);
+  assert.equal(response.ended(), true);
+  assert.deepEqual(response.records.at(-1), { reply_status: "stream_failed" });
+  assert.equal(subscriber.unsubscribe.mock.callCount(), 1);
+});
+
+test("a synchronous Redis subscription failure preserves the message and skips SQS", async t => {
+  const sql = setupDatabase(t);
+  sql.exec("INSERT INTO chats(id,user_id) VALUES ('chat','alice')");
+  t.mock.method(redis, "subscribe", () => { throw new Error("subscription failed"); });
+  const send = t.mock.method(SQSClient.prototype, "send", async () => {});
+  const result = await request("POST", "/messages", { chat_id: "chat", message: "Hello" });
+  assert.equal(result.status, 201);
+  assert.equal(result.body.reply_status, "stream_failed");
+  assert.equal(result.body.id, sql.prepare("SELECT id FROM messages").get().id);
+  assert.equal(send.mock.callCount(), 0);
+});
+
+for (const failure of ["queue_failed", "stream_failed", "timeout"]) {
+  test(`saved message survives ${failure} and Redis is released`, async t => {
+    const sql = setupDatabase(t);
+    sql.exec("INSERT INTO chats(id,user_id) VALUES ('chat','alice')");
+    const subscriber = new EventEmitter();
+    subscriber.unsubscribe = t.mock.fn(async () => {});
+    t.mock.method(redis, "subscribe", () => subscriber);
+    const send = t.mock.method(SQSClient.prototype, "send", async () => { throw new Error("queue unavailable"); });
+    if (failure === "timeout") t.mock.timers.enable({ apis: ["setTimeout"] });
+    const pending = request("POST", "/messages", { chat_id: "chat", message: "Hello" });
+    await new Promise(resolve => setImmediate(resolve));
+    if (failure === "queue_failed") subscriber.emit("subscribe", 1);
+    else if (failure === "timeout") t.mock.timers.tick(10000);
+    else subscriber.emit("error", new Error("redis unavailable"));
+    const result = await pending;
+    assert.equal(result.status, 201);
+    assert.equal(result.body.reply_status, failure === "timeout" ? "stream_failed" : failure);
+    assert.equal(result.body.id, sql.prepare("SELECT id FROM messages").get().id);
+    assert.equal(send.mock.callCount(), failure === "queue_failed" ? 1 : 0);
+    assert.equal(subscriber.unsubscribe.mock.callCount(), 1);
+  });
+}
 
 test("message listings distinguish user and assistant roles", async t => {
   const sql = setupDatabase(t);
@@ -90,7 +192,7 @@ test("message listings distinguish user and assistant roles", async t => {
   assert.deepEqual(body.map(row => row.role), ["assistant", "user"]);
 });
 
-test("chat and message pages use stable cursors and enforce ownership", async t => {
+test("chat and message lists return all owned rows in stable order", async t => {
   const sql = setupDatabase(t);
   const addChat = sql.prepare("INSERT INTO chats(id,name,user_id,date_created) VALUES (?, 'chat', 'alice', '2026-01-01 00:00:00')");
   const addMessage = sql.prepare("INSERT INTO messages(id,message,chat_id,date_created) VALUES (?, 'hello', '01', '2026-01-01 00:00:00')");
@@ -100,20 +202,11 @@ test("chat and message pages use stable cursors and enforce ownership", async t 
     addMessage.run(id);
   }
   sql.exec("INSERT INTO messages(id,message,chat_id) VALUES ('other','other','02')");
-  for (const path of ["/chats?", "/messages?chat_id=01&"]) {
-    const first = await request("GET", path);
-    assert.equal(first.body.length, 25);
-    assert.equal(first.body[0].id, "27");
-    assert.ok(first.cursor);
-    const next = path + "cursor=" + first.cursor;
-    const last = await request("GET", next);
-    assert.deepEqual(last.body.map(row => row.id), ["02", "01"]);
-    assert.equal(last.cursor, undefined);
-    assert.deepEqual((await request("GET", next, undefined, "bob")).body, []);
-    assert.equal((await request("GET", path + "limit=3")).body.length, 3);
-    for (const invalid of ["limit=0", "limit=101", "limit=1.5", "cursor=bad"]) {
-      assert.equal((await request("GET", path + invalid)).status, 400);
-    }
+  const expected = Array.from({ length: 27 }, (_, i) => String(27 - i).padStart(2, "0"));
+  for (const path of ["/chats", "/messages?chat_id=01"]) {
+    const { body } = await request("GET", path);
+    assert.deepEqual(body.map(row => row.id), expected);
+    assert.deepEqual((await request("GET", path, undefined, "bob")).body, []);
   }
   await request("DELETE", "/chats/01");
   assert.deepEqual((await request("GET", "/messages?chat_id=01")).body, []);
@@ -143,25 +236,12 @@ test("chat routes enforce ownership and soft deletion against the SQLite schema"
   assert.deepEqual(sql.prepare("SELECT * FROM vw_messages").all(), []);
 });
 
-test("PUT renames only active chats owned by the caller", async t => {
+test("chat rename requests are unsupported", async t => {
   setupDatabase(t);
   const { body: chat } = await request("POST", "/chats");
   const path = "/chats/" + chat.id;
-  const payload = { name: "  Cat's notes  ", user_id: "bob" };
-  for (const name of [undefined, 123, "  "]) {
-    assert.equal((await request("PUT", path, { name })).status, 400);
-  }
-  assert.equal((await request("PUT", "/chats/missing", payload)).status, 404);
-  assert.equal((await request("PUT", path, payload, "bob")).status, 404);
-  const renamed = await request("PUT", path, payload);
-  assert.equal(renamed.status, 200);
-  assert.equal(renamed.body.name, "Cat's notes");
-  assert.equal(renamed.body.user_id, "alice");
-  assert.ok(renamed.body.date_updated);
-  assert.deepEqual((await request("GET", path)).body, renamed.body);
-  assert.equal((await request("PUT", path, { name: null })).body.name, null);
-  await request("DELETE", path);
-  assert.equal((await request("PUT", path, payload)).status, 404);
+  assert.equal((await request("PUT", path, { name: "Changed" })).status, 404);
+  assert.deepEqual((await request("GET", path)).body, chat);
 });
 
 test("creation accepts omitted and null names, rejecting invalid names", async t => {
@@ -189,7 +269,7 @@ test("D1 failures return 502 without leaking details", async t => {
 for (const [method, path, status] of [
   ["PATCH", "/chats/1", 404],
   ["GET", "/messages", 400],
-  ["GET", "/messages/1", 501],
+  ["GET", "/messages/1", 404],
   ["POST", "/messages", 400],
   ["PUT", "/messages/1", 501],
 ]) {

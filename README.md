@@ -9,15 +9,14 @@
 Cognito handles sign-in and invokes the account-linking Lambda for Google registration.
 The Express app serves the frontend and verifies access tokens. S3 stores the deployment package.
 
-The chat API uses Cloudflare D1. Redis and SQS integration is pending. The AI worker starts with polling disabled.
+The chat API uses Cloudflare D1. Message creation uses SQS and Upstash Redis Pub/Sub. The worker saves randomized meow replies in D1 before streaming them.
 
 [Edit in draw.io](docs/architecture.drawio) · [TerraVision graph](docs/architecture.tvg.json) · [PNG](docs/architecture.dot.png)
 
 ## Getting started
 
 Use Node.js 24, npm, zip, Terraform 1.10+ and AWS credentials for the target account.
-Run `npm ci` before building. Run `node test/verification.test.js` to test access token verification
-using locally signed tokens.
+Run `npm ci` and `npm ci --prefix triggers` before building. Run `node --test test/*.test.js` to run the test suite.
 
 ## Chat API
 
@@ -37,13 +36,9 @@ All chat operations use the signed-in user's Cognito ID.
 | GET | `/api/v1/chats/:id` | One active chat |
 | POST | `/api/v1/messages` | Send `{"chat_id":"<id>","message":"Hello"}`. The API always assigns `user` (201). |
 | POST | `/api/v1/chats` | Send an empty request or `{}` to create a chat (201). The name defaults to `NULL`. |
-| PUT | `/api/v1/chats/:id` | Rename with `{"name":"New title"}` or clear with `{"name":null}`. Returns the updated chat (200). |
 | DELETE | `/api/v1/chats/:id` | Soft-delete the chat (204) |
 
-Both lists return JSON arrays of up to 25 rows by default. Set `limit` to 1–100.
-To fetch older rows, pass the response's `X-Next-Cursor` header as `cursor`
-on the same URL, for example `/api/v1/messages?chat_id=<id>&limit=25&cursor=<token>`.
-An absent header indicates the last page.
+Both lists return all matching active records in a single JSON array.
 
 Missing, deleted, and other users' chats return 404 on individual requests.
 
@@ -150,16 +145,30 @@ Check that the sub is unchanged and both login methods still work.
 
 ## AI request queue
 
-After checking chat ownership and saving the message, call
-`await enqueueAI(res.locals.userId, chatId, messageId)` from `src/lib/sqs.ts`.
-The queue contains IDs only. Terraform sets `AI_QUEUE_URL` for the web function.
+After saving an owned user message, the API subscribes to the Redis channel
+named by the saved UUID. It waits up to 10 seconds for acknowledgment.
+Only after acknowledgment does it send
+`{"message":"Hello","message_id":"<saved-message-uuid>"}` to SQS.
+The API returns a 201 `application/x-ndjson` stream. The first
+line is the saved user row. The worker publishes JSON events such as
+`{"type":"chunk","message":"Meow"}` and a final `{"type":"done"}`.
+Express forwards chunks as `{"chunk":"Meow"}`, unsubscribes on completion,
+forwards the done event and ends the response. A 60-second deadline starts
+at queue submission. A timeout or Redis error reports `stream_failed`.
+The browser disconnects on the next send or chat change.
+Pub/Sub cannot replay chunks missed during a disconnect.
+Set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` locally.
+If delivery fails, the saved message includes `reply_status: "queue_failed"`.
+Terraform sets `AI_QUEUE_URL` for the web function.
 For local submissions, run `terraform -chdir=terraform output -json sqs_environment`
 after applying Terraform. Copy `AI_QUEUE_URL` and `AWS_REGION` into the root
 `.env` and use AWS credentials with `sqs:SendMessage` access to the queue.
 
-`npm run build` packages `triggers/ai.mjs` as `ai.zip`. Polling is disabled
-by default. Implement message lookup, AI generation and duplicate-safe reply
-storage before setting `ai_worker_enabled = true` in Terraform. Avoid submitting
-real jobs while disabled because queued messages expire. Once enabled, the
-worker receives one job at a time per invocation. Failed jobs move to the
-dead-letter queue after five receives.
+`npm run build` packages `triggers/ai.mjs` and the Cloudflare and Upstash Redis SDKs in `ai.zip`. Terraform enables
+SQS polling by default. Set `ai_worker_enabled = false` to pause it.
+The worker generates one meow, a sentence, a paragraph, multiple paragraphs,
+or a bulleted or numbered list. It saves the assistant reply with ID
+`assistant:<user-message-uuid>` before publishing up to 32 chunks.
+Duplicate jobs skip saved replies. If streaming fails, reopening the chat
+retrieves the full reply from D1. Jobs that repeatedly fail before saving
+move to the dead-letter queue after five receives.

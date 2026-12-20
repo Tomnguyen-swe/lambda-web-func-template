@@ -5,7 +5,7 @@ import express, {
   type Router,
 } from "express";
 
-import { auth } from "./middleware/auth.ts";
+import { auth, chatPath } from "./middleware/auth.ts";
 import { chats } from "./middleware/chats.ts";
 import { messages } from "./middleware/messages.ts";
 
@@ -28,6 +28,9 @@ api.get("/health", (_request: Request, response: Response<HealthResponse>) => {
 
 app.use(auth);
 app.use("/api/v1", api);
+app.get(chatPath, (_req, res) => {
+  res.sendFile("index.html", { root: "src/frontend" });
+});
 app.use(express.static("src/frontend"));
 
 app.listen(Number(port), host, (error) => {

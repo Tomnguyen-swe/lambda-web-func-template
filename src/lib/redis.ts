@@ -5,4 +5,4 @@ if (!url || !token) {
   throw new Error("Configure UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN");
 }
 
-export const redis = new Redis({ url, token });
+export const redis = new Redis({ url, token, enableAutoPipelining: false });

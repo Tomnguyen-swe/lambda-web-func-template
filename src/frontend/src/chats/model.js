@@ -1,49 +1,52 @@
-const examples = {
-  write: ['Write a haiku about a cat working from home.',
-    'Four paws on the keys\nI send a very long G\nThen I take a nap.'],
-  ideas: ['Suggest five names for a mischievous orange kitten.',
-    'Marmalade — sweet, sticky, and somehow on every surface.\n\nCrouton — small, crunchy, and in your salad.\n\nSherbet — for a kitten with a soft side.\n\nPaprika — a little spicy.\n\nDennis — because the neighbors will hear you shouting it.'],
-  code: ['Show me how to draw a cat in JavaScript.',
-    'Here’s a tiny terminal cat. Paste this into your JavaScript console.\n\nconsole.log(String.raw` /\\_/\\\n( o.o )\n > ^ <`);\n\nString.raw keeps the backslashes in the ears.'],
-};
+import { https } from '../lib/https.js';
+
+const url = '/api/v1/chats';
+const path = chat => url + '/' + encodeURIComponent(chat.id);
+const createOptions = name => ({
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ name }),
+});
 
 export class ChatModel {
   #chats = [];
-  #current = null;
+  current = null;
 
-  get current() {
-    return this.#current;
+  async load() {
+    const [rows, error] = await https(url);
+    if (!error) this.#chats = rows;
+    return error;
   }
 
-  select(chat) {
-    this.#current = chat;
+  find(id) {
+    return this.#chats.find(chat => chat.id === id);
   }
 
-  examplePrompt(key) {
-    return examples[key][0];
-  }
-
-  search(query) {
+  search(query, matches) {
     const term = query.trim().toLowerCase();
-    return this.#chats.filter(chat => chat.messages.some(message =>
-      message.text.toLowerCase().includes(term)));
+    return this.#chats.filter(chat => !term ||
+      (chat.name ?? 'New chat').toLowerCase().includes(term) || matches(chat, term));
   }
 
-  remove(chat) {
-    const index = this.#chats.indexOf(chat);
-    if (index !== -1) this.#chats.splice(index, 1);
-    if (this.#current === chat) this.#current = null;
+  async activate(name) {
+    if (this.current) return [this.current, null];
+    const [chat, error] = await https(url, createOptions(name));
+    if (!error) {
+      this.#chats.unshift(chat);
+      this.current = chat;
+    }
+    return [chat, error];
   }
 
-  send(input) {
-    const text = input.trim();
-    if (!text) return;
-    const chat = this.#current ?? { title: text.replace(/\s+/g, ' ').slice(0, 64), messages: [] };
-    if (this.#current) this.remove(this.#current);
-    this.#chats.unshift(chat);
-    const example = Object.values(examples).find(([question]) => question === text);
-    const reply = example?.[1] ?? 'This demo can only answer the three starter prompts. Start a new chat and choose an example to try one.';
-    chat.messages.push({ role: 'user', text }, { role: 'assistant', text: reply });
-    this.#current = chat;
+  async refresh(chat) {
+    const [row, error] = await https(path(chat));
+    if (!error) Object.assign(chat, row);
+    return error;
+  }
+
+  async remove(chat) {
+    const [, error] = await https(path(chat), { method: 'DELETE' }, () => null);
+    if (!error) this.#chats = this.#chats.filter(item => item !== chat);
+    return error;
   }
 }

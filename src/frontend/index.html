@@ -25,7 +25,7 @@
     </label>
     <h2>Chats</h2>
     <nav id="history" aria-label="Conversations"></nav>
-    <div class="note">Chats last until you reload or sign out.</div>
+    <div class="note">Chats are saved to your account.</div>
     <footer>
       <button id="avatar" popovertarget="account" aria-label="Account menu"><img src="/avatar.svg" width="34" height="34" alt=""><span id="display-name" dir="auto">Profile</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button>
       <div id="account" popover>
@@ -34,6 +34,7 @@
       </div>
     </footer>
   </aside>
+  <div id="request-error" role="alert"></div>
   <main>
     <header>
       <button id="expand" aria-label="Show sidebar"><svg><use href="#panel"/></svg></button>
@@ -46,7 +47,7 @@
       <form id="composer">
         <textarea id="prompt" rows="1" aria-label="Message" placeholder="Ask CatGPT anything…" required></textarea>
         <div class="actions">
-          <span class="badge">Demo mode</span>
+          <span class="badge">CatGPT</span>
           <button id="send" aria-label="Send message" disabled><svg viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
         </div>
       </form>
@@ -55,7 +56,7 @@
         <button data-example="ideas"><svg viewBox="0 0 24 24"><path d="M9 17c0-3-4-4-4-8a7 7 0 0 1 14 0c0 4-4 5-4 8zM10 21h4"/></svg>Name a kitten</button>
         <button data-example="code"><svg viewBox="0 0 24 24"><path d="m7 6-6 6 6 6m10-12 6 6-6 6M14 4l-4 16"/></svg>Code a cat</button>
       </div>
-      <p class="hint">Sample replies only. No AI service is connected.</p>
+      <p class="hint">Messages are saved. AI replies are not connected yet.</p>
     </section>
   </main>
 </body>

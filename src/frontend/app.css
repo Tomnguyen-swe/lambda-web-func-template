@@ -23,9 +23,10 @@ nav { overflow:auto; flex:1 }
 nav p,.note { padding:8px 12px; color:var(--muted) }
 .note { border-top:1px solid var(--line); padding-top:12px }
 .item { position:relative }
-.item button:first-child { width:100%; display:block; text-align:left; padding:10px 36px 10px 12px }
+.item button:first-child { width:100%; display:block; text-align:left; padding:10px 38px 10px 12px }
 .item button:first-child,header strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .remove { position:absolute; top:4px; right:4px; width:30px; height:30px; font-size:18px; color:var(--muted) }
+#request-error:not(:empty) { position:fixed; z-index:4; top:12px; left:50%; transform:translateX(-50%); background:var(--paper); border:1px solid var(--accent); color:var(--accent); border-radius:10px; padding:10px 16px; pointer-events:none }
 .remove:hover { color:#d54b42 }
 main { flex:1; min-width:0; display:flex; flex-direction:column; overflow:auto }
 header { padding:0 22px; flex:none }

@@ -1,7 +1,7 @@
 import { https, HttpError } from "../lib/https.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { Router, type Request } from "express";
-import { verifyAccessToken } from "./verification.ts";
+import { verifyAccessToken } from "../lib/verification.ts";
 
 const { COGNITO_DOMAIN: domain, COGNITO_CLIENT_ID: clientId } = process.env;
 const origin = process.env.APP_ORIGIN ?? (process.env.AWS_LAMBDA_HTTP_ENDPOINT ? "" : "http://localhost:3000");
@@ -10,6 +10,7 @@ if (!clientId || !domain?.startsWith("https://") ||
   throw new Error("Configure COGNITO_DOMAIN, COGNITO_CLIENT_ID and APP_ORIGIN before starting");
 }
 
+export const chatPath = /^\/c\/([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/i;
 const callback = "/api/v1/auth/callback";
 const redirectUri = origin + callback;
 const secure = origin.startsWith("https://");
@@ -36,10 +37,11 @@ auth.use((req, res, next) => {
 
 // Start Cognito managed login without requiring a session. Keep state and the PKCE
 // verifier in a 10-minute cookie and send Cognito the verifier’s SHA-256 challenge.
-auth.get("/api/v1/auth/login", (_req, res) => {
+auth.get("/api/v1/auth/login", (req, res) => {
+  const chatId = typeof req.query.chat === "string" ? chatPath.exec("/c/" + req.query.chat)?.[1] : undefined;
   const state = randomBytes(32).toString("base64url");
   const verifier = randomBytes(32).toString("base64url");
-  res.cookie(attempt, state + "." + verifier, { ...options, maxAge: 600000 });
+  res.cookie(attempt, [state, verifier, chatId].join("."), { ...options, maxAge: 600000 });
   const query = new URLSearchParams({
     response_type: "code", client_id: clientId, scope: process.env.COGNITO_PROFILE_SCOPE === "true" ? "openid email profile" : "openid email", redirect_uri: redirectUri,
     state, code_challenge_method: "S256",
@@ -51,7 +53,7 @@ auth.get("/api/v1/auth/login", (_req, res) => {
 // GET /api/v1/auth/callback completes the login started by this browser.
 // Match state before exchanging the authorization code with the original PKCE verifier.
 auth.get(callback, async (req, res) => {
-  const [state, verifier] = cookie(req, attempt)?.split(".") ?? [];
+  const [state, verifier, chatId] = cookie(req, attempt)?.split(".") ?? [];
   res.clearCookie(attempt, options);
   if (!state || !verifier || state !== req.query.state || typeof req.query.code !== "string") {
     return void res.status(400).send('Invalid or expired login. <a href="/">Try again</a>');
@@ -70,7 +72,8 @@ auth.get(callback, async (req, res) => {
     if (!user) return void res.status(401).send('Login failed. <a href="/">Try again</a>');
     // Store the verified access token in an HTTP-only cookie that expires with the token.
     res.cookie(session, token, { ...options, expires: user.expires });
-    res.redirect(303, "/");
+    const destination = "/c/" + chatId;
+    res.redirect(303, chatPath.test(destination) ? destination : "/");
   } catch {
     res.status(503).send('Login unavailable. <a href="/">Try again</a>');
   }
@@ -99,11 +102,12 @@ auth.use(async (req, res, next) => {
   } catch {
     return void res.sendStatus(503);
   }
-  // Redirect signed-out visitors at GET / to login. Other requests receive a JSON 401.
-  if (req.path !== "/" || req.method !== "GET") {
+  // Preserve only a validated chat UUID across managed login.
+  const chatId = chatPath.exec(req.path)?.[1];
+  if (req.method !== "GET" || (req.path !== "/" && !chatId)) {
     return void res.status(401).json({ error: "Sign-in required" });
   }
-  res.redirect("/api/v1/auth/login");
+  res.redirect(chatId ? "/api/v1/auth/login?chat=" + chatId : "/api/v1/auth/login");
 });
 
 // Access tokens identify the user. Cognito supplies display attributes through userInfo.

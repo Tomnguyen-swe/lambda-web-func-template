@@ -8,12 +8,19 @@ variable "function_name" {
 }
 
 variable "ai_worker_enabled" {
-  description = "Enable SQS polling once the AI worker can persist responses."
+  description = "Enable SQS polling for the meow worker."
   type        = bool
-  default     = false
+  default     = true
 }
 
 locals {
+  worker_environment = {
+    UPSTASH_REDIS_REST_URL   = var.upstash_redis_rest_url
+    UPSTASH_REDIS_REST_TOKEN = var.upstash_redis_rest_token
+    CLOUDFLARE_API_TOKEN     = var.cloudflare_api_token
+    CLOUDFLARE_ID            = var.cloudflare_id
+    CLOUDFLARE_D1_DB_ID      = var.cloudflare_d1_db_id
+  }
   package = "${path.module}/../prod.zip"
 }
 
@@ -101,16 +108,11 @@ resource "aws_lambdaweb_function_revision" "app" {
 
   service_config {
     execution_role_arn = aws_iam_role.web.arn
-    environment_variables = merge(local.auth_environment, {
+    environment_variables = merge(local.auth_environment, local.worker_environment, {
       AWS_LAMBDA_NODEJS_ENTRYPOINT = "src/index.js"
       AI_QUEUE_URL                 = module.ai_worker.queue_url
       APP_ORIGIN                   = var.app_origin
       NODE_ENV                     = "production"
-      UPSTASH_REDIS_REST_URL       = var.upstash_redis_rest_url
-      UPSTASH_REDIS_REST_TOKEN     = var.upstash_redis_rest_token
-      CLOUDFLARE_API_TOKEN         = var.cloudflare_api_token
-      CLOUDFLARE_ID                = var.cloudflare_id
-      CLOUDFLARE_D1_DB_ID          = var.cloudflare_d1_db_id
     })
   }
 
@@ -144,6 +146,7 @@ module "ai_worker" {
   assume_role_policy = aws_iam_role.web.assume_role_policy
   web_role_id        = aws_iam_role.web.id
   ai_worker_enabled  = var.ai_worker_enabled
+  environment        = local.worker_environment
 }
 
 output "ai_queue_url" {

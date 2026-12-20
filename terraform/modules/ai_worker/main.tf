@@ -14,6 +14,11 @@ variable "web_role_id" {
   type = string
 }
 
+variable "environment" {
+  type      = map(string)
+  sensitive = true
+}
+
 variable "ai_worker_enabled" {
   type = bool
 }
@@ -78,7 +83,10 @@ resource "aws_lambda_function" "ai" {
   filename         = var.package_path
   source_code_hash = filebase64sha256(var.package_path)
   timeout          = local.ai_timeout
-  depends_on       = [aws_iam_role_policy_attachment.ai_logs]
+  environment {
+    variables = var.environment
+  }
+  depends_on = [aws_iam_role_policy_attachment.ai_logs]
 }
 
 resource "aws_lambda_event_source_mapping" "ai" {
