@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CatGPT</title>
   <link rel="icon" href="/tabby.svg">
+  <meta name="color-scheme" content="light dark">
+  <script>document.documentElement.classList.toggle('dark', matchMedia('(prefers-color-scheme: dark)').matches);</script>
   <link rel="stylesheet" href="/app.css">
   <script type="module" src="/app.js"></script>
 </head>
@@ -30,6 +32,8 @@
       <button id="avatar" popovertarget="account" aria-label="Account menu"><img src="/avatar.svg" width="34" height="34" alt=""><span id="display-name" dir="auto">Profile</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button>
       <div id="account" popover>
         <button id="theme">Dark mode</button>
+        <a href="/privacy" target="_blank" rel="noopener">Privacy policy</a>
+        <a href="/terms" target="_blank" rel="noopener">Terms of use</a>
         <form action="/api/v1/auth/logout" method="post"><button>Sign out</button></form>
       </div>
     </footer>
@@ -45,7 +49,7 @@
     <section id="dock">
       <div id="welcome"><h1>What’s on your mind?</h1><img src="/tabby.svg" alt="" width="112"></div>
       <form id="composer">
-        <textarea id="prompt" rows="1" aria-label="Message" placeholder="Ask CatGPT anything…" required></textarea>
+        <input id="prompt" type="text" autocomplete="off" enterkeyhint="send" aria-label="Message" placeholder="Ask CatGPT anything…" required>
         <div class="actions">
           <span class="badge">CatGPT</span>
           <button id="send" aria-label="Send message" disabled><svg viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>

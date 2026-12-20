@@ -91,6 +91,13 @@ resource "aws_cognito_managed_login_branding" "web" {
   }
 
   asset {
+    category   = "FORM_LOGO"
+    color_mode = "DARK"
+    extension  = "PNG"
+    bytes      = filebase64("${path.module}/branding/catgpt-dark.png")
+  }
+
+  asset {
     category   = "FAVICON_SVG"
     color_mode = "DYNAMIC"
     extension  = "SVG"
@@ -106,7 +113,7 @@ resource "aws_cognito_managed_login_branding" "web" {
           { display = "INPUT", type = "USERNAME_PASSWORD" }
         ]]
       }
-      global = { colorSchemeMode = "LIGHT" }
+      global = { colorSchemeMode = "DYNAMIC" }
     }
     componentClasses = {
       buttons  = { borderRadius = local.form_radius }

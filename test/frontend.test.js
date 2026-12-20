@@ -260,3 +260,42 @@ test('live reply paints before done, preserves scroll position and finishes in o
   assert.equal(render.mock.callCount(), 1);
   assert.equal(article['aria-busy'], undefined);
 });
+
+test('meow translations preserve lists, punctuation and paragraph breaks', async () => {
+  const { translateMeows } = await import('../src/frontend/src/messages/translate.js');
+  assert.equal(translateMeows('Meow'), 'Hello!');
+  const text = 'Meow meooooow...\n\n1. Meow?\n2. Meoow meow!\n• Meow.';
+  const result = translateMeows(text);
+  assert.match(result, /^.+\.\.\.\n\n1\. .+\?\n2\. .+!\n• .+\.$/);
+  assert.doesNotMatch(result, /meo+w/i);
+  assert.equal(translateMeows(text), result);
+});
+
+test('translation toggles only the selected reply and leaves chat history intact', t => {
+  const element = () => ({
+    children: [], setAttribute() {}, scrollIntoView() {},
+    append(...nodes) { this.children.push(...nodes); },
+  });
+  const thread = element();
+  const previous = globalThis.document;
+  t.after(() => {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  });
+  globalThis.document = { getElementById: () => thread, createElement: element };
+  const view = new MessageView();
+  const reply = { role: 'assistant', message: 'Meow' };
+  view.renderMessage({ role: 'user', message: 'Hi' });
+  const first = view.renderMessage(reply);
+  const second = view.renderMessage(reply);
+  assert.equal(thread.children[0].children.length, 1);
+  const translate = thread.children[1].children[1].children[1];
+  translate.onclick();
+  assert.equal(first.textContent, 'Hello!');
+  assert.equal(translate.textContent, 'Show original');
+  assert.equal(second.textContent, 'Meow');
+  assert.equal(reply.message, 'Meow');
+  translate.onclick();
+  assert.equal(first.textContent, 'Meow');
+  assert.equal(translate.textContent, 'Translate');
+});

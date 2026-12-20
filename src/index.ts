@@ -7,6 +7,7 @@ import express, {
 } from "express";
 
 import { auth, chatPath } from "./middleware/auth.ts";
+import { legal } from "./middleware/legal.ts";
 import { chats } from "./middleware/chats.ts";
 import { messages } from "./middleware/messages.ts";
 
@@ -32,6 +33,7 @@ app.use("/api/v1", (_req, res, next) => {
   res.once("close", () => finish(!res.writableFinished || res.statusCode >= 500));
   next();
 });
+app.use(legal);
 app.use(auth);
 app.use("/api/v1", api);
 app.get(chatPath, (_req, res) => {

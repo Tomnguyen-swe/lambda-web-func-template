@@ -1,3 +1,4 @@
+import { translateMeows } from './translate.js';
 import { attempt } from '../lib/https.js';
 
 const get = id => document.getElementById(id);
@@ -7,13 +8,7 @@ export class MessageView {
   #thread = get('thread');
 
   bind({ submit, chooseExample }) {
-    this.#prompt.oninput = () => this.resize();
-    this.#prompt.onkeydown = event => {
-      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-        event.preventDefault();
-        get('composer').requestSubmit();
-      }
-    };
+    this.#prompt.oninput = () => this.#updateSendButton();
     for (const button of document.querySelectorAll('[data-example]')) {
       button.onclick = () => {
         chooseExample(button.dataset.example);
@@ -27,7 +22,7 @@ export class MessageView {
 
   setPrompt(text) {
     this.#prompt.value = text;
-    this.resize();
+    this.#updateSendButton();
     this.#prompt.focus();
   }
 
@@ -35,7 +30,7 @@ export class MessageView {
     this.#prompt.readOnly = busy;
     get('suggestions').inert = busy;
     get('composer').setAttribute('aria-busy', String(busy));
-    this.resize();
+    this.#updateSendButton();
   }
 
   error(text) {
@@ -63,7 +58,27 @@ export class MessageView {
         copy.textContent = error ? 'Select the text to copy it' : 'Copied';
         setTimeout(() => { copy.innerHTML = icon; }, 1800);
       };
-      article.append(message, copy);
+      const actions = document.createElement('div');
+      actions.className = 'reply-actions';
+      const translate = document.createElement('button');
+      translate.type = 'button';
+      translate.textContent = 'Translate';
+      translate.title = 'A playful translation from cat to English';
+      let original;
+      translate.onclick = () => {
+        if (original === undefined) {
+          original = message.textContent;
+          message.textContent = translateMeows(original);
+          translate.textContent = 'Show original';
+        } else {
+          message.textContent = original;
+          original = undefined;
+          translate.textContent = 'Translate';
+        }
+        translate.scrollIntoView({ block: 'nearest' });
+      };
+      actions.append(copy, translate);
+      article.append(message, actions);
     } else {
       article.append(message);
     }
@@ -126,9 +141,7 @@ export class MessageView {
     };
   }
 
-  resize() {
-    this.#prompt.style.height = 'auto';
-    this.#prompt.style.height = this.#prompt.scrollHeight + 'px';
+  #updateSendButton() {
     get('send').disabled = this.#prompt.readOnly || !this.#prompt.value.trim();
   }
 
@@ -138,7 +151,7 @@ export class MessageView {
     this.#thread.replaceChildren();
     messages.forEach(message => this.renderMessage(message));
     this.#prompt.value = '';
-    this.resize();
+    this.#updateSendButton();
     this.#thread.scrollTop = this.#thread.scrollHeight;
     this.#prompt.focus();
   }

@@ -18,7 +18,8 @@
     "@upstash/redis": "^1.41.1",
     "aws-jwt-verify": "^5.2.1",
     "cloudflare": "^7.5.0",
-    "express": "^5.2.1"
+    "express": "^5.2.1",
+    "openai": "^7.80.0"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",

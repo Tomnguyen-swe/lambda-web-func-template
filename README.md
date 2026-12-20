@@ -198,6 +198,15 @@ CloudWatch costs exceed **$1 USD** across the account. The alert uses billing
 data, which can lag usage. It does not cap spending. Batching reduces log
 ingestion while preserving the same custom metric series.
 
+## Registration links
+
+The public [privacy policy](https://catgpt.stream/privacy) and
+[terms of use](https://catgpt.stream/terms) are served by Express before
+authentication. Cognito displays both links during registration. They are
+configured directly on the web app client outside Terraform. If the client
+is replaced, register both documents again with the Cognito CreateTerms API
+using the language key `cognito:default`.
+
 ## Google sign-in and account linking
 
 Register a Google web OAuth client with the Cognito domain from
