@@ -72,7 +72,7 @@ async function setup(t, respond) {
     navigate: chat => routes.push(chat?.id ?? null),
     run,
     onSelect: chat => messages.openMessages(chat),
-    matches: (chat, term) => model.matchesMessage(chat, term),
+    threads: model,
   });
   messages.initializeMessages({ run, getOrCreateChat: title => chats.getOrCreateChat(title) });
   return { sidebar, thread, messages, calls, routes, chats };
@@ -334,4 +334,114 @@ test('mixed meow lengths produce varied readings without losing the length bound
     results.add(result);
   }
   assert.ok(results.size >= 15);
+});
+
+test('sidebar only prefetches visible chats every 300 ms during mouse hover', async t => {
+  const { ChatView } = await import('../src/frontend/src/chats/view.js');
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const sidebar = {};
+  const row = (chatId, top) => ({ dataset: { chatId }, getBoundingClientRect: () => ({ top, bottom: top + 30 }) });
+  const children = [row('first', 0), row('hovered', 30), row('third', 60), row('hidden', 90)];
+  const history = {
+    children, querySelector: () => children[1],
+    getBoundingClientRect: () => ({ top: 0, bottom: 90 }),
+  };
+  const nodes = { sidebar, history };
+  const globals = {
+    document: { getElementById: id => nodes[id] ?? {}, addEventListener() {} },
+    window: { addEventListener() {} },
+    matchMedia: () => ({ matches: false }),
+  };
+  for (const [key, value] of Object.entries(globals)) {
+    globalThis[key] = value;
+    t.after(() => delete globalThis[key]);
+  }
+  const view = new ChatView();
+  t.mock.method(view, 'renderSidebar', () => {});
+  const calls = [];
+  let capacity = true;
+  view.bindChatEvents({
+    canPrefetch: () => capacity,
+    prefetch: id => calls.push(id),
+    stopPrefetch: () => calls.push('stop'),
+  });
+  sidebar.onpointerenter({ pointerType: 'touch' });
+  t.mock.timers.tick(600);
+  sidebar.onpointerenter({ pointerType: 'mouse' });
+  t.mock.timers.tick(299);
+  assert.deepEqual(calls, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(calls, ['hovered']);
+  capacity = false;
+  t.mock.timers.tick(300);
+  assert.deepEqual(calls, ['hovered']);
+  capacity = true;
+  t.mock.timers.tick(300);
+  assert.deepEqual(calls, ['hovered', 'first']);
+  sidebar.onpointerleave();
+  t.mock.timers.tick(900);
+  assert.deepEqual(calls, ['hovered', 'first', 'stop']);
+  sidebar.onpointerenter({ pointerType: 'mouse' });
+  t.mock.timers.tick(1500);
+  assert.deepEqual(calls.slice(3), ['hovered', 'first', 'third']);
+  sidebar.onpointerleave();
+});
+
+test('opening a prefetched chat shares the request and deletion clears the cached messages', async t => {
+  const deferred = Promise.withResolvers();
+  const { thread, sidebar, calls, messages } = await setup(t, (method, url) => {
+    if (method === 'DELETE') return new Response(null, { status: 204 });
+    if (url.endsWith('/chats')) return Response.json({ id: 'chat' });
+    if (method === 'POST') return Response.json({ message: 'Hi' });
+    return deferred.promise;
+  });
+  await thread.events.submit('Hi');
+  const chat = sidebar.selected;
+  assert.equal(sidebar.events.prefetch(chat.id), false);
+  await sidebar.events.select(null);
+  assert.ok(sidebar.events.prefetch(chat.id));
+  const open = sidebar.select(chat);
+  sidebar.events.stopPrefetch();
+  deferred.resolve(Response.json([{ message: 'Meow' }, { message: 'Hi' }]));
+  await open;
+  assert.deepEqual(thread.messages.map(row => row.message), ['Hi', 'Meow']);
+  await sidebar.select(null);
+  await sidebar.select(chat);
+  assert.equal(calls.filter(([method]) => method === 'GET').length, 2);
+  assert.equal(messages.model.getCachedMessages({ id: 'chat' }).length, 2);
+  await sidebar.remove(chat);
+  assert.deepEqual(messages.model.getCachedMessages(chat), []);
+});
+
+test('cancelled and deleted prefetches cannot restore stale messages', async t => {
+  const model = new MessageModel();
+  const chat = { id: 'chat' };
+  const delayed = Promise.withResolvers();
+  const fetch = t.mock.method(globalThis, 'fetch', () => delayed.promise);
+  const first = model.getMessages(chat, true);
+  model.stopPrefetch();
+  assert.ok(fetch.mock.calls[0].arguments[1].signal.aborted);
+  const second = model.getMessages(chat, true);
+  model.forgetMessages(chat);
+  delayed.resolve(Response.json([{ message: 'stale' }]));
+  await Promise.all([first, second]);
+  assert.deepEqual(model.getCachedMessages(chat), []);
+});
+
+test('the cache expires after a minute and evicts old histories except the active chat', async t => {
+  const model = new MessageModel();
+  const chat = { id: 'active' };
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json([]));
+  await model.getMessages(chat);
+  model.selectChat(chat);
+  for (let i = 0; i < 20; i++) await model.getMessages({ id: String(i) }, true);
+  assert.equal(model.hasFreshMessages({ id: '0' }), false);
+  assert.equal(model.hasFreshMessages(chat), true);
+  await model.getMessages({ ...chat });
+  assert.equal(fetch.mock.callCount(), 21);
+  now += 60_000;
+  await model.getMessages(chat);
+  assert.equal(fetch.mock.callCount(), 22);
 });

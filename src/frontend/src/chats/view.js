@@ -1,6 +1,7 @@
 const get = id => document.getElementById(id);
 
 export class ChatView {
+  #stopPrefetch;
   #mobile = matchMedia('(max-width:760px)');
 
   getOpenPopover() {
@@ -8,7 +9,10 @@ export class ChatView {
   }
 
   renderSidebar(open, animate = true) {
-    if (!open) this.getOpenPopover()?.hidePopover();
+    if (!open) {
+      this.#stopPrefetch?.();
+      this.getOpenPopover()?.hidePopover();
+    }
     document.body.classList.toggle('animate-sidebar', animate);
     document.body.classList.toggle('closed', !open);
     get('sidebar').inert = !open;
@@ -16,7 +20,40 @@ export class ChatView {
     document.querySelector('main').inert = this.#mobile.matches && open;
   }
 
-  bindChatEvents({ select, search }) {
+  bindChatEvents({ select, search, canPrefetch, prefetch, stopPrefetch }) {
+    const sidebar = get('sidebar');
+    const list = get('history');
+    const attempted = new Set();
+    let timer;
+    this.#stopPrefetch = () => {
+      clearInterval(timer);
+      timer = undefined;
+      attempted.clear();
+      stopPrefetch();
+    };
+    sidebar.onpointerleave = this.#stopPrefetch;
+    window.addEventListener('blur', this.#stopPrefetch);
+    sidebar.onpointerenter = event => {
+      if (event.pointerType !== 'mouse' || timer !== undefined) return;
+      timer = setInterval(() => {
+        if (!canPrefetch()) return;
+        const hovered = list.querySelector('.item:hover');
+        const bounds = list.getBoundingClientRect();
+        const tryChat = item => {
+          const id = item.dataset.chatId;
+          if (!id || attempted.has(id)) return false;
+          attempted.add(id);
+          return prefetch(id);
+        };
+        if (hovered && tryChat(hovered)) return;
+        for (const item of list.children) {
+          const rect = item.getBoundingClientRect();
+          if (rect.top >= bounds.bottom) break;
+          if (rect.bottom > bounds.top && tryChat(item)) break;
+        }
+      }, 300);
+    };
+
     this.renderSidebar(!this.#mobile.matches, false);
     this.#mobile.onchange = () => this.renderSidebar(!this.#mobile.matches, false);
     get('expand').onclick = () => { this.renderSidebar(true); get('search').focus({ preventScroll: true }); };
@@ -50,6 +87,7 @@ export class ChatView {
     for (const chat of chats) {
       const item = document.createElement('div');
       item.className = 'item';
+      item.dataset.chatId = chat.id;
       const link = document.createElement('button');
       link.textContent = link.title = chat.name ?? 'New chat';
       link.setAttribute('aria-current', String(current === chat));

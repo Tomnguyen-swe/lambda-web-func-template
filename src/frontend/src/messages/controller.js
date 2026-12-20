@@ -44,7 +44,7 @@ export class MessageController {
   async openMessages(chat) {
     const error = chat && await this.model.getMessages(chat);
     if (error) return error;
-    this.model.stopReplyStream();
+    this.model.selectChat(chat);
     this.messageId = null;
     this.view.renderMessages(chat, this.model.getCachedMessages(chat));
     return null;

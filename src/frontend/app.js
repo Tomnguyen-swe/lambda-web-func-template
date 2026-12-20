@@ -60,7 +60,7 @@ chats.initializeChats({
   navigate,
   run,
   onSelect: (chat) => messages.openMessages(chat),
-  matches: (chat, term) => threads.matchesMessage(chat, term),
+  threads,
 });
 
 messages.initializeMessages({ run, getOrCreateChat: (title) => chats.getOrCreateChat(title) });

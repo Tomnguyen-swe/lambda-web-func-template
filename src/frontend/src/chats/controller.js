@@ -4,12 +4,18 @@ export class ChatController {
     this.view = view;
   }
 
-  async initializeChats({ onSelect, matches, run, navigate, initialId }) {
+  async initializeChats({ onSelect, threads, run, navigate, initialId }) {
     this.navigate = navigate;
     this.onSelect = onSelect;
-    this.matches = matches;
+    this.threads = threads;
     this.run = run;
-    this.view.bindChatEvents({ select: this.selectChat, search: this.renderChats });
+    this.view.bindChatEvents({
+      select: this.selectChat,
+      search: this.renderChats,
+      canPrefetch: () => this.threads.canPrefetch(),
+      prefetch: this.prefetchChat,
+      stopPrefetch: () => this.threads.stopPrefetch(),
+    });
     await run(async () => {
       const error = await this.model.getChats();
       this.renderChats();
@@ -18,8 +24,16 @@ export class ChatController {
     });
   }
 
+  prefetchChat = id => {
+    const chat = this.model.findCachedChat(id);
+    if (!chat || chat === this.model.current || this.threads.hasFreshMessages(chat)) return false;
+    void this.threads.getMessages(chat, true);
+    return true;
+  };
+
   renderChats = () => {
-    const chats = this.model.filterChats(this.view.getSearchText(), this.matches);
+    const chats = this.model.filterChats(this.view.getSearchText(),
+      (chat, term) => this.threads.matchesMessage(chat, term));
     this.view.renderChats(chats, this.model.current, this.selectChat, this.deleteChat);
   };
 
@@ -46,7 +60,8 @@ export class ChatController {
   }
 
   async openChat(chat, replace = false) {
-    if ((chat && await this.model.getChat(chat)) || await this.onSelect(chat)) {
+    const needsChat = chat && !this.threads.hasFreshMessages(chat) && !this.threads.hasPendingMessages(chat);
+    if ((needsChat && await this.model.getChat(chat)) || await this.onSelect(chat)) {
       this.navigate(this.model.current, true);
       return this.view.renderError('Could not open this chat.');
     }
@@ -60,6 +75,7 @@ export class ChatController {
 
   deleteChat = chat => this.run(async () => {
     if (await this.model.deleteChat(chat)) return this.view.renderError('Could not delete this chat.');
+    this.threads.forgetMessages(chat);
     if (chat === this.model.current) await this.openChat(null, true);
     else this.renderChats();
   });
