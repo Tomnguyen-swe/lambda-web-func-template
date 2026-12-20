@@ -2,6 +2,8 @@ connect:
   aws_s3_bucket.artifacts:
     - aws_lambda_function.web: Deploy
   aws_lambda_function.web:
+    - tv_aws_users.browser: Stream response
+    - tv_aws_database.upstash_redis: Subscribe
     - tv_aws_database.cloudflare_d1: Read / write
     - aws_cloudwatch_metric_alarm.errors: HTTP 5xx
   aws_lambda_function.ai_worker:
@@ -9,7 +11,10 @@ connect:
   tv_aws_database.upstash_redis:
     - aws_lambda_function.web: Reply chunks
   aws_cognito_user_pool.login:
+    - tv_aws_users.browser: Authorization code
     - aws_lambda_function.link_google: Pre-signup
+  aws_lambda_function.link_google:
+    - aws_cognito_user_pool.login: Look up and link
 flows:
   chat:
     description: Chat request and streamed reply

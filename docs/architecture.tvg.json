@@ -1,12 +1,47 @@
 {
-  "tv_aws_users.browser": ["aws_lambda_function.web", "aws_cognito_user_pool.login"],
-  "aws_cognito_user_pool.login": ["tv_aws_server.google", "aws_lambda_function.link_google"],
-  "aws_s3_bucket.artifacts": ["aws_lambda_function.web"],
-  "aws_lambda_function.web": ["aws_cognito_user_pool.login", "aws_sqs_queue.requests", "tv_aws_database.cloudflare_d1", "aws_cloudwatch.catgpt_metrics", "aws_cloudwatch_metric_alarm.errors"],
-  "aws_sqs_queue.requests": ["aws_lambda_function.ai_worker", "aws_sqs_queue.dead_letter"],
-  "aws_lambda_function.ai_worker": ["tv_aws_database.cloudflare_d1", "tv_aws_database.upstash_redis", "aws_cloudwatch.catgpt_metrics", "aws_cloudwatch_metric_alarm.errors"],
-  "tv_aws_database.upstash_redis": ["aws_lambda_function.web"],
-  "aws_lambda_function.link_google": ["aws_cloudwatch.catgpt_metrics", "aws_cloudwatch_metric_alarm.errors"],
-  "aws_cloudwatch_metric_alarm.errors": ["aws_sns_topic.alerts"],
-  "aws_sns_topic.alerts": ["tv_aws_email.subscriber"]
+  "tv_aws_users.browser": [
+    "aws_lambda_function.web",
+    "aws_cognito_user_pool.login"
+  ],
+  "aws_cognito_user_pool.login": [
+    "tv_aws_server.google",
+    "aws_lambda_function.link_google",
+    "tv_aws_users.browser"
+  ],
+  "aws_s3_bucket.artifacts": [
+    "aws_lambda_function.web"
+  ],
+  "aws_lambda_function.web": [
+    "aws_cognito_user_pool.login",
+    "aws_sqs_queue.requests",
+    "tv_aws_database.cloudflare_d1",
+    "aws_cloudwatch.catgpt_metrics",
+    "aws_cloudwatch_metric_alarm.errors",
+    "tv_aws_users.browser",
+    "tv_aws_database.upstash_redis"
+  ],
+  "aws_sqs_queue.requests": [
+    "aws_lambda_function.ai_worker",
+    "aws_sqs_queue.dead_letter"
+  ],
+  "aws_lambda_function.ai_worker": [
+    "tv_aws_database.cloudflare_d1",
+    "tv_aws_database.upstash_redis",
+    "aws_cloudwatch.catgpt_metrics",
+    "aws_cloudwatch_metric_alarm.errors"
+  ],
+  "tv_aws_database.upstash_redis": [
+    "aws_lambda_function.web"
+  ],
+  "aws_lambda_function.link_google": [
+    "aws_cognito_user_pool.login",
+    "aws_cloudwatch.catgpt_metrics",
+    "aws_cloudwatch_metric_alarm.errors"
+  ],
+  "aws_cloudwatch_metric_alarm.errors": [
+    "aws_sns_topic.alerts"
+  ],
+  "aws_sns_topic.alerts": [
+    "tv_aws_email.subscriber"
+  ]
 }
