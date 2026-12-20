@@ -102,8 +102,8 @@ resource "aws_cognito_managed_login_branding" "web" {
     categories = {
       auth = {
         authMethodOrder = [[
-          { display = "INPUT", type = "USERNAME_PASSWORD" },
-          { display = "BUTTON", type = "FEDERATED" }
+          { display = "BUTTON", type = "FEDERATED" },
+          { display = "INPUT", type = "USERNAME_PASSWORD" }
         ]]
       }
       global = { colorSchemeMode = "LIGHT" }
