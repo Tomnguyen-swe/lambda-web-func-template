@@ -4,7 +4,7 @@
 
 ## Architecture
 
-[![CatGPT architecture showing Cognito login, the Lambda web app, S3 deployment, the SQS worker, Cloudflare D1, Upstash Redis, CloudWatch and SNS](docs/architecture.svg)](docs/architecture.svg)
+<a href="docs/architecture.dot.png"><img src="docs/architecture.svg" width="800" alt="CatGPT architecture showing Cognito login, the Lambda web app, S3 deployment, the SQS worker, Cloudflare D1, Upstash Redis, CloudWatch and SNS"></a>
 
 Cognito handles sign-in and invokes the account-linking Lambda for Google registration.
 The Express app serves the frontend and verifies access tokens. S3 stores the deployment package.
@@ -13,7 +13,7 @@ The numbered steps trace chat delivery and monitoring. All three functions emit 
 
 The chat API uses Cloudflare D1. Message creation uses SQS and Upstash Redis Pub/Sub. The worker saves randomized meow replies in D1 before streaming them.
 
-[Edit in draw.io](docs/architecture.drawio) · [TerraVision graph](docs/architecture.tvg.json) · [Flow annotations](docs/architecture.annotations.yml) · [PNG](docs/architecture.dot.png)
+[Edit in draw.io](docs/architecture.drawio) · [TerraVision graph](docs/architecture.tvg.json) · [Flow annotations](docs/architecture.annotations.yml) · [Full-size PNG (1920 × 1080)](docs/architecture.dot.png)
 
 ## Getting started
 
