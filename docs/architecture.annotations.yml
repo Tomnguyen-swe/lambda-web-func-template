@@ -1,0 +1,27 @@
+connect:
+  aws_s3_bucket.artifacts:
+    - aws_lambda_function.web: Deploy
+  aws_lambda_function.web:
+    - tv_aws_database.cloudflare_d1: Read / write
+    - aws_cloudwatch_metric_alarm.errors: HTTP 5xx
+  aws_lambda_function.ai_worker:
+    - tv_aws_database.upstash_redis: Publish
+  tv_aws_database.upstash_redis:
+    - aws_lambda_function.web: Reply chunks
+  aws_cognito_user_pool.login:
+    - aws_lambda_function.link_google: Pre-signup
+flows:
+  chat:
+    description: Chat request and streamed reply
+    steps:
+      - {resource: tv_aws_users.browser, detail: Send a message}
+      - {resource: aws_lambda_function.web, detail: Save to D1 and subscribe to Redis}
+      - {resource: aws_sqs_queue.requests, detail: Queue the reply job}
+      - {resource: aws_lambda_function.ai_worker, detail: Generate and save the reply in D1}
+      - {resource: tv_aws_database.upstash_redis, detail: Stream chunks through the web app to the browser}
+  monitoring:
+    description: Monitoring and alerts
+    steps:
+      - {resource: aws_cloudwatch.catgpt_metrics, detail: Extract duration and failure counts from logs}
+      - {resource: aws_cloudwatch_metric_alarm.errors, detail: Evaluate native web 5xx and Lambda errors separately}
+      - {resource: aws_sns_topic.alerts, detail: Email the confirmed subscriber on alarm}

@@ -1,3 +1,4 @@
+import { startTimer } from "../triggers/metrics.mjs";
 import express, {
   type Express,
   type Request,
@@ -26,6 +27,11 @@ api.get("/health", (_request: Request, response: Response<HealthResponse>) => {
   response.json({ status: "ok" });
 });
 
+app.use("/api/v1", (_req, res, next) => {
+  const finish = startTimer("ApiRequest");
+  res.once("close", () => finish(!res.writableFinished || res.statusCode >= 500));
+  next();
+});
 app.use(auth);
 app.use("/api/v1", api);
 app.get(chatPath, (_req, res) => {

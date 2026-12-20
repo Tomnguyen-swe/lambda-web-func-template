@@ -1,9 +1,10 @@
+import { measure } from "./metrics.mjs";
 import { CognitoIdentityProvider } from "@aws-sdk/client-cognito-identity-provider";
 
 // Reuse the runtime-provided SDK client across warm invocations.
 const client = new CognitoIdentityProvider({ maxAttempts: 2 });
 
-export const handler = event => preSignup(event, client);
+export const handler = event => measure("PreSignup", () => preSignup(event, client));
 
 export const preSignup = (event, client) => {
   if (event.triggerSource !== "PreSignUp_ExternalProvider") return Promise.resolve(event);
@@ -15,14 +16,14 @@ export const preSignup = (event, client) => {
   }
 
   // Only a missing lookup result permits creating a new Google profile.
-  const lookup = () => client.adminGetUser({ UserPoolId: event.userPoolId, Username: email });
-  return Promise.resolve().then(lookup).then(
-    user => linkExisting(event, client, user, email, match[1]),
-    error => {
-      if (error.name === "UserNotFoundException") return event;
+  return measure("CognitoLookup", async () => {
+    try {
+      return await client.adminGetUser({ UserPoolId: event.userPoolId, Username: email });
+    } catch (error) {
+      if (error.name === "UserNotFoundException") return null;
       throw error;
     }
-  );
+  }).then(user => user === null ? event : linkExisting(event, client, user, email, match[1]));
 };
 
 function linkExisting(event, client, user, email, subject) {
@@ -36,14 +37,14 @@ function linkExisting(event, client, user, email, subject) {
   const google = JSON.parse(local.identities == null ? "[]" : local.identities).filter(i => i.providerName === "Google");
   if (google.some(i => i.userId !== subject)) throw new Error("Google identity conflict.");
   if (!google.length) {
-    return client.adminLinkProviderForUser({
+    return measure("CognitoLink", () => client.adminLinkProviderForUser({
       UserPoolId: event.userPoolId,
       DestinationUser: { ProviderName: "Cognito", ProviderAttributeValue: user.Username },
       SourceUser: {
         ProviderName: "Google", ProviderAttributeName: "Cognito_Subject",
         ProviderAttributeValue: subject,
       }
-    }).then(() => event);
+    })).then(() => event);
   }
   return event;
 }

@@ -4,14 +4,16 @@
 
 ## Architecture
 
-[![CatGPT architecture showing Cognito login, the Lambda web app, S3 deployment, the SQS worker, Cloudflare D1 and Upstash Redis](docs/architecture.svg)](docs/architecture.svg)
+[![CatGPT architecture showing Cognito login, the Lambda web app, S3 deployment, the SQS worker, Cloudflare D1, Upstash Redis, CloudWatch and SNS](docs/architecture.svg)](docs/architecture.svg)
 
 Cognito handles sign-in and invokes the account-linking Lambda for Google registration.
 The Express app serves the frontend and verifies access tokens. S3 stores the deployment package.
 
+The numbered steps trace chat delivery and monitoring. All three functions emit custom timings. Separate CloudWatch alarms send native error alerts through SNS.
+
 The chat API uses Cloudflare D1. Message creation uses SQS and Upstash Redis Pub/Sub. The worker saves randomized meow replies in D1 before streaming them.
 
-[Edit in draw.io](docs/architecture.drawio) · [TerraVision graph](docs/architecture.tvg.json) · [PNG](docs/architecture.dot.png)
+[Edit in draw.io](docs/architecture.drawio) · [TerraVision graph](docs/architecture.tvg.json) · [Flow annotations](docs/architecture.annotations.yml) · [PNG](docs/architecture.dot.png)
 
 ## Getting started
 
@@ -98,20 +100,23 @@ Test sign-in and sign-out on the new URL before sharing it.
 ## Build and deploy
 
 After Terraform is initialized, run `npm run deploy` from the project root to
-rebuild `prod.zip` and review the Terraform changes before confirming the apply.
-Running `terraform apply` directly reuses the existing ZIP.
+rebuild all three archives and run Terraform apply with `--auto-approve`.
+After a successful deploy, npm deletes all three local ZIPs. Rebuild them
+before running Terraform directly.
 
 For a saved plan, start from the project root and rebuild before planning.
 
 ```sh
 npm run build
+npm run build:oauth
+npm run build:ai-worker
 cd terraform
 terraform init
 terraform validate
 terraform plan -out=deploy.tfplan
 ```
 
-The build compiles TypeScript into `dist/`, packages the app and production
+`npm run build` compiles TypeScript into `dist/`, packages the app and production
 dependencies into `prod.zip` at the project root, then removes `dist/`.
 Terraform uses the ZIP hash to detect changes and uploads new versions to S3
 under the same key. Keep the ZIP unchanged between plan and apply.
@@ -123,6 +128,42 @@ Terraform does not manage the old CLI-created roles, deployment artifacts or pri
 revisions. Check these separately during cleanup. A nonempty versioned bucket can
 block destruction until its remaining versions and delete markers are removed.
 
+## CloudWatch alarms
+
+[Terraform](terraform/alerts.tf) creates an SNS topic named `${var.function_name}-cloudwatch-alerts`.
+After the first apply, open the AWS email sent to `keith.chen.dev@gmail.com` and select
+**Confirm subscription** to start receiving alerts. No second apply is needed.
+
+| Component | What triggers the alarm in a five-minute period |
+| --- | --- |
+| Web app | At least one HTTP 5xx response from the `-dev` endpoint |
+| AI worker | At least one Lambda execution error while processing SQS messages |
+| Google account linking | At least one Lambda execution error, when Google sign-in is enabled |
+
+SNS sends an email when an alarm enters `ALARM`. Repeated errors during the same
+alarm and recovery do not trigger additional emails. Missing data counts as healthy.
+
+These alarms detect Cloudflare D1 or Upstash Redis failures only when they cause
+a monitored error. Terraform runs no scheduled database checks. Configure any
+provider-side alerts separately in Cloudflare and Upstash.
+
+## CloudWatch custom metrics
+
+In CloudWatch, open **Metrics → All metrics → CatGPT** and select **FunctionName, Operation**.
+Use p95 of `Duration` (milliseconds) for latency and Sum of `Failures` for failed operations.
+The functions write Embedded Metric Format events to stdout without message text or user identifiers.
+
+| Function | Operations |
+| --- | --- |
+| Web app | `ApiRequest` (through response close), `D1Query`, `RedisSubscribe` (until acknowledgment), `SqsSend`, `ReplyStream` (from subscription acknowledgment through completion or disconnect) |
+| AI worker | `MeowGeneration`, `D1Query` (save reply), `RedisPublish` (each chunk and completion marker), `RedisStream` (whole stream including pacing delays) |
+| Google account linking | `PreSignup`, `CognitoLookup`, `CognitoLink` (only when linking an existing account) |
+
+Timings overlap. A failed Redis publish can count as both a publish and a stream failure.
+A missing Cognito account is an expected lookup result. API failures include HTTP 5xx
+responses and premature disconnects. These metrics cover actual requests and have no
+additional SNS alarms. CloudWatch custom metric and log ingestion charges may apply.
+
 ## Google sign-in and account linking
 
 Register a Google web OAuth client with the Cognito domain from
@@ -131,7 +172,7 @@ origin and that domain plus `/oauth2/idpresponse` as its redirect URI.
 Set `TF_VAR_google_client_id` and `TF_VAR_google_client_secret` for every
 Terraform run that manages Google login. Omitting both disables it.
 Protect Terraform state and plans because they contain the secret.
-Run `npm run build` to package both functions before planning.
+Run `npm run build:oauth` to package the Google account linking trigger as `link-google.zip`.
 
 On first Google sign-in the pre-sign-up Lambda looks up the email in this
 email-based pool. It links matching verified Gmail addresses only for enabled,
@@ -164,7 +205,7 @@ For local submissions, run `terraform -chdir=terraform output -json sqs_environm
 after applying Terraform. Copy `AI_QUEUE_URL` and `AWS_REGION` into the root
 `.env` and use AWS credentials with `sqs:SendMessage` access to the queue.
 
-`npm run build` packages `triggers/ai.mjs` and the Cloudflare and Upstash Redis SDKs in `ai.zip`. Terraform enables
+`npm run build:ai-worker` packages `triggers/ai.mjs` and the Cloudflare and Upstash Redis SDKs in `ai.zip`. Terraform enables
 SQS polling by default. Set `ai_worker_enabled = false` to pause it.
 The worker generates one meow, a sentence, a paragraph, multiple paragraphs,
 or a bulleted or numbered list. It saves the assistant reply with ID

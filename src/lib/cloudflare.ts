@@ -1,3 +1,4 @@
+import { measure } from "../../triggers/metrics.mjs";
 import { attempt } from "./https.ts";
 import Cloudflare from "cloudflare";
 
@@ -24,11 +25,11 @@ export const db = (sql: string, params: string[] = []) =>
 
 // D1 returns one result per SQL statement inside the SDK's page.
 export function query(sql: string, params: string[]) {
-  return attempt(async () => {
+  return attempt(() => measure("D1Query", async () => {
     const [result] = (await db(sql, params)).result;
     if (!result?.success || !Array.isArray(result.results)) {
       throw new Error("D1 query failed");
     }
     return result.results;
-  });
+  }));
 }

@@ -29,13 +29,15 @@ export class MessageController {
   }
 
   async displayReplies(replies) {
-    let element;
+    const stream = this.view.beginReply();
     try {
       for await (const reply of replies) {
-        element = this.view.updateReply(reply, element);
+        stream.update(reply.message);
       }
     } catch {
       this.view.error('The reply stream was interrupted.');
+    } finally {
+      stream.finish();
     }
   }
 

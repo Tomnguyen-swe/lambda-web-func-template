@@ -101,3 +101,7 @@ output "queue_url" {
   value      = aws_sqs_queue.ai.url
   depends_on = [aws_iam_role_policy.ai_worker]
 }
+
+output "function_name" {
+  value = aws_lambda_function.ai.function_name
+}

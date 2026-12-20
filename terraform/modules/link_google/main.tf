@@ -19,7 +19,14 @@ resource "aws_iam_role" "link" {
   assume_role_policy = var.assume_role_policy
 }
 
+resource "aws_iam_role_policy_attachment" "logs" {
+  role       = aws_iam_role.link.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+}
+
 resource "aws_lambda_function" "link" {
+  depends_on = [aws_iam_role_policy_attachment.logs]
+
   function_name    = "${var.function_name}-link-google"
   role             = aws_iam_role.link.arn
   runtime          = "nodejs24.x"
@@ -51,4 +58,8 @@ resource "aws_lambda_permission" "link" {
 # Keep this output independent of permissions that require the user pool ARN.
 output "arn" {
   value = aws_lambda_function.link.arn
+}
+
+output "function_name" {
+  value = aws_lambda_function.link.function_name
 }

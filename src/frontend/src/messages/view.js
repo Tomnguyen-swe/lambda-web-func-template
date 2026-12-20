@@ -71,11 +71,59 @@ export class MessageView {
     return message;
   }
 
-  updateReply(reply, element) {
-    if (!element) element = this.renderMessage(reply);
-    else element.textContent = reply.message;
-    this.#thread.scrollTop = this.#thread.scrollHeight;
-    return element;
+  beginReply() {
+    const thread = this.#thread;
+    const element = this.renderMessage({ role: 'assistant', message: '' });
+    const article = element.parentElement;
+    const output = document.createTextNode('');
+    element.append(output);
+    article.setAttribute('aria-busy', 'true');
+    thread.scrollTop = thread.scrollHeight;
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+    let text = '';
+    let shown = 0;
+    let frame = null;
+    let last = performance.now();
+    let finished = false;
+
+    // Smooth out bursts while keeping the visible text close to the network stream.
+    function paint(now) {
+      frame = null;
+      if (!article.isConnected) return;
+      const follow = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 48;
+      const remaining = text.length - shown;
+      const elapsed = Math.max(0, now - last);
+      const rate = Math.max(0.065, remaining / 100);
+      const count = reducedMotion.matches ? remaining : Math.floor(elapsed * rate);
+      if (count > 0) {
+        const start = shown;
+        shown = Math.min(text.length, shown + count);
+        // Avoid splitting a Unicode surrogate pair between frames.
+        if (shown < text.length && /[\uDC00-\uDFFF]/.test(text[shown])) shown++;
+        output.appendData(text.slice(start, shown));
+        last = now;
+      }
+      if (shown < text.length) frame = requestAnimationFrame(paint);
+      else if (finished) {
+        if (text) article.removeAttribute('aria-busy');
+        else article.remove();
+      }
+      if (follow) thread.scrollTop = thread.scrollHeight;
+    }
+
+    return {
+      update(value) {
+        text = value;
+        if (frame === null) {
+          last = performance.now();
+          frame = requestAnimationFrame(paint);
+        }
+      },
+      finish() {
+        finished = true;
+        if (frame === null) paint(performance.now());
+      },
+    };
   }
 
   resize() {

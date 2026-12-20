@@ -79,6 +79,10 @@ resource "aws_cognito_user_pool_client" "web" {
   prevent_user_existence_errors        = "ENABLED"
 }
 
+locals {
+  form_radius = 12
+}
+
 resource "aws_cognito_managed_login_branding" "web" {
   user_pool_id = aws_cognito_user_pool.app.id
   client_id    = aws_cognito_user_pool_client.web.id
@@ -109,7 +113,9 @@ resource "aws_cognito_managed_login_branding" "web" {
       global = { colorSchemeMode = "LIGHT" }
     }
     componentClasses = {
-      buttons = { borderRadius = 12 }
+      buttons  = { borderRadius = local.form_radius }
+      dropDown = { borderRadius = local.form_radius }
+      input    = { borderRadius = local.form_radius }
       link = {
         lightMode = {
           defaults = { textColor = "ae481eff" }
@@ -118,13 +124,14 @@ resource "aws_cognito_managed_login_branding" "web" {
       }
     }
     components = {
+      alert   = { borderRadius = local.form_radius }
       favicon = { enabledTypes = ["SVG"] }
       pageBackground = {
         image     = { enabled = false }
         lightMode = { color = "fffcf7ff" }
       }
       form = {
-        borderRadius = 16
+        borderRadius = local.form_radius
         lightMode    = { backgroundColor = "ffffffff", borderColor = "e6d9c9ff" }
         logo = {
           enabled       = true

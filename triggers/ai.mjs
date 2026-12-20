@@ -1,3 +1,4 @@
+import { measure, startTimer } from "./metrics.mjs";
 import Cloudflare from "cloudflare";
 import { Redis } from "@upstash/redis";
 import { randomInt } from "node:crypto";
@@ -68,37 +69,41 @@ export async function handler(event) {
   }
 
   // A stable primary key prevents duplicate replies on SQS redelivery.
-  const [page, queryError] = await attempt(() =>
-    cloudflare.d1.database.query(process.env.CLOUDFLARE_D1_DB_ID, {
+  const generated = startTimer("MeowGeneration");
+  const text = meows();
+  generated();
+  const replies = await measure("D1Query", async () => {
+    const page = await cloudflare.d1.database.query(process.env.CLOUDFLARE_D1_DB_ID, {
       account_id: process.env.CLOUDFLARE_ID,
       sql: `INSERT INTO messages (id, message, role, chat_id)
             SELECT ?, ?, 'assistant', chat_id FROM vw_messages
             WHERE id = ? AND role = 'user' AND message = ?
             ON CONFLICT(id) DO NOTHING RETURNING message`,
-      params: [`assistant:${id}`, meows(), id, message],
-    }),
-  );
-  if (queryError) throw queryError;
-  const result = page.result?.[0];
-  if (!result?.success || !Array.isArray(result.results)) {
-    throw new Error("Failed to save assistant reply");
-  }
+      params: [`assistant:${id}`, text, id, message],
+    });
+    const result = page.result?.[0];
+    if (!result?.success || !Array.isArray(result.results)) {
+      throw new Error("Failed to save assistant reply");
+    }
+    return result.results;
+  });
   // Deleted chats and duplicate jobs have nothing new to stream.
-  const [reply] = result.results;
+  const [reply] = replies;
   if (!reply) return;
 
+  await measure("RedisStream", () => stream(id, reply.message));
+}
+
+async function stream(id, message) {
+  const publish = payload => measure("RedisPublish", () => redis.publish(id, payload));
   // Group longer replies to bound Redis round trips without losing whitespace.
-  const words = reply.message.match(/\s*\S+/gu);
+  const words = message.match(/\s*\S+/gu);
   const size = Math.ceil(words.length / 32);
   for (let i = 0; i < words.length; i += size) {
     if (i) await delay(120);
     const chunk = words.slice(i, i + size).join("");
-    const [listeners, publishError] = await attempt(() =>
-      redis.publish(id, { type: "chunk", message: chunk }),
-    );
-    if (publishError) throw publishError;
+    const listeners = await publish({ type: "chunk", message: chunk });
     if (!listeners) return;
   }
-  const [, doneError] = await attempt(() => redis.publish(id, { type: "done" }));
-  if (doneError) throw doneError;
+  await publish({ type: "done" });
 }

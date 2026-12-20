@@ -3,6 +3,7 @@ import test from 'node:test';
 import { https, attempt, HttpError } from '../src/frontend/src/lib/https.js';
 import { AccountModel } from '../src/frontend/src/account/model.js';
 import { AccountController } from '../src/frontend/src/account/controller.js';
+import { MessageView } from '../src/frontend/src/messages/view.js';
 import { MessageModel } from '../src/frontend/src/messages/model.js';
 import { MessageController } from '../src/frontend/src/messages/controller.js';
 import { ChatModel } from '../src/frontend/src/chats/model.js';
@@ -184,7 +185,7 @@ test('renders fragmented reply chunks before the POST ends and stops on navigati
     url === '/api/v1/chats' ? Response.json({ id: 'chat' }) :
       new Response(body, { headers: { 'Content-Type': 'application/x-ndjson' } }));
   const updates = [];
-  thread.updateReply = reply => updates.push(reply.message);
+  thread.beginReply = () => ({ update: text => updates.push(text), finish() {} });
   const encode = text => new TextEncoder().encode(text);
   writer.enqueue(encode('{"id":"saved","message":"Hi","role":"user"}\n{"chu'));
   await thread.events.submit('Hi');
@@ -205,10 +206,57 @@ test('done ends a reply without displaying the completion event', async t => {
     url === '/api/v1/chats' ? Response.json({ id: 'chat' }) :
       new Response('{"id":"saved","message":"Hi","role":"user"}\n{"chunk":"Meow"}\n{"type":"done"}\n',
         { headers: { 'Content-Type': 'application/x-ndjson' } }));
-  thread.updateReply = () => {};
+  let finished = false;
+  thread.beginReply = () => ({ update() {}, finish() { finished = true; } });
   await thread.events.submit('Hi');
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(thread.failure, undefined);
+  assert.equal(finished, true);
   assert.equal(messages.model.stream, null);
   assert.deepEqual(thread.messages.map(row => row.message), ['Hi', 'Meow']);
+});
+
+test('live reply paints before done, preserves scroll position and finishes in one message', t => {
+  const thread = { scrollTop: 0, clientHeight: 200, scrollHeight: 800 };
+  const article = {
+    isConnected: true,
+    setAttribute(name, value) { this[name] = value; },
+    removeAttribute(name) { delete this[name]; },
+  };
+  const output = { data: '', appendData(text) { this.data += text; } };
+  let frame;
+  const globals = {
+    document: { getElementById: () => thread, createTextNode: () => output },
+    requestAnimationFrame(callback) { frame = callback; return 1; },
+    matchMedia: () => ({ matches: false }),
+  };
+  for (const [key, value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, key, previous);
+      else delete globalThis[key];
+    });
+    globalThis[key] = value;
+  }
+  const view = new MessageView();
+  const render = t.mock.method(view, 'renderMessage', () => ({
+    parentElement: article, append(node) { assert.equal(node, output); },
+  }));
+  const stream = view.beginReply();
+  const first = 'Meooooow, meow!';
+  stream.update(first);
+  const now = performance.now();
+  frame(now + 32);
+  assert.ok(output.data.length > 0 && output.data.length < first.length);
+  assert.ok(first.startsWith(output.data));
+  assert.equal(article['aria-busy'], 'true');
+  thread.scrollTop = 100;
+  const complete = first + '\n\n• Meow 🐈';
+  stream.update(complete);
+  stream.finish();
+  frame(now + 500);
+  assert.equal(output.data, complete);
+  assert.equal(thread.scrollTop, 100);
+  assert.equal(render.mock.callCount(), 1);
+  assert.equal(article['aria-busy'], undefined);
 });

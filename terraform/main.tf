@@ -110,6 +110,7 @@ resource "aws_lambdaweb_function_revision" "app" {
     execution_role_arn = aws_iam_role.web.arn
     environment_variables = merge(local.auth_environment, local.worker_environment, {
       AWS_LAMBDA_NODEJS_ENTRYPOINT = "src/index.js"
+      METRICS_FUNCTION_NAME        = var.function_name
       AI_QUEUE_URL                 = module.ai_worker.queue_url
       APP_ORIGIN                   = var.app_origin
       NODE_ENV                     = "production"

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { json, Router } from "express";
 import { query } from "../lib/cloudflare.ts";
+import { measure, startTimer } from "../../triggers/metrics.mjs";
 import { redis } from "../lib/redis.ts";
 import { attempt } from "../lib/https.ts";
 import { SendMessageCommand, SQSClient } from "@aws-sdk/client-sqs";
@@ -53,13 +54,17 @@ messages.post("/", json(), async (req, res) => {
   if (res.destroyed) return;
   const saved = rows[0] as object;
   let unsubscribe: (() => Promise<void>) | undefined;
+  const subscribed = startTimer("RedisSubscribe");
+  let finishStream: ReturnType<typeof startTimer> | undefined;
   let closed = false;
   let streaming = false;
   const ready = Promise.withResolvers<void>();
   let timeout = setTimeout(() => fail("stream_failed"), 10000);
-  const cleanup = () => {
+  const cleanup = (failed = true) => {
     if (closed) return;
     closed = true;
+    if (finishStream) finishStream(failed);
+    else subscribed(true);
     ready.resolve();
     clearTimeout(timeout);
     if (unsubscribe) void attempt(unsubscribe);
@@ -94,13 +99,17 @@ messages.post("/", json(), async (req, res) => {
     };
     subscriber.on("error", () => fail("stream_failed"));
     subscriber.on("subscribe", count => {
-      if (count > 0) ready.resolve();
+      if (count > 0 && !closed && !finishStream) {
+        subscribed();
+        finishStream = startTimer("ReplyStream");
+        ready.resolve();
+      }
     });
     subscriber.on("message", ({ message }) => {
       if (closed || res.destroyed) return;
       startStream();
       if (typeof message !== "string" && message?.type === "done") {
-        cleanup();
+        cleanup(false);
         return void res.end(JSON.stringify({ type: "done" }) + "\n");
       }
       // Accept plain chunks from workers still running during a rollout.
@@ -117,7 +126,7 @@ messages.post("/", json(), async (req, res) => {
 
   // Cover queue delivery and streaming, including a worker that never publishes.
   timeout = setTimeout(() => fail("stream_failed"), 60_000);
-  const [, queueError] = await attempt(() => {
+  const [, queueError] = await attempt(() => measure("SqsSend", () => {
     const queueUrl = process.env.AI_QUEUE_URL;
     if (!queueUrl) throw new Error("Missing AI_QUEUE_URL");
     return sqs.send(
@@ -126,7 +135,7 @@ messages.post("/", json(), async (req, res) => {
         MessageBody: JSON.stringify({ message, message_id: messageId }),
       }),
     );
-  });
+  }));
 
   if (queueError) {
     console.error("SQS delivery failed", messageId);
