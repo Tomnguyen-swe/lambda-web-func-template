@@ -85,7 +85,7 @@ The app requests a new login when the access token expires. The Cognito browser
 session may still allow automatic sign-in.
 
 Terraform derives the production callback and logout URLs from the domain in
-`terraform/dns.tf`. The public origin is `https://catgpt.stream` and CloudFront
+`terraform/modules/dns/variables.tf`. The public origin is `https://catgpt.stream` and CloudFront
 redirects `www` to that host before login.
 For local development, run `terraform output -json auth_environment` from terraform/
 after deployment. Copy the values to the root .env as KEY=value lines.
@@ -97,8 +97,7 @@ Use localhost for the registered redirect and leave APP_ORIGIN unset locally.
 ## DNS and edge protection
 
 The [dns module](terraform/modules/dns) manages Cloudflare DNS, ACM, CloudFront,
-WAF and the Lambda origin access policy. The root module passes in the domain
-and Lambda endpoint and configures the AWS and Cloudflare providers.
+WAF and the Lambda origin access policy. The root module passes in the Lambda endpoint and configures the AWS and Cloudflare providers.
 
 Cloudflare serves DNS only. Terraform creates the ACM validation CNAMEs and keeps
 them for renewal. A single certificate in us-east-1 covers the apex and www.
@@ -147,7 +146,7 @@ block destruction until its remaining versions and delete markers are removed.
 
 ## CloudWatch alarms
 
-[Terraform](terraform/alerts.tf) creates an SNS topic named `${var.function_name}-cloudwatch-alerts`.
+[Terraform](terraform/modules/monitoring/alerts.tf) creates an SNS topic named `${var.function_name}-cloudwatch-alerts`.
 After the first apply, open the AWS email sent to `keith.chen.dev@gmail.com` and select
 **Confirm subscription** to start receiving alerts. No second apply is needed.
 
@@ -187,7 +186,7 @@ additional SNS alarms. CloudWatch custom metric and log ingestion charges may ap
 
 ## CloudWatch costs and retention
 
-[Terraform](terraform/monitoring.tf) adopts existing log groups or creates them
+[Terraform](terraform/modules/monitoring/monitoring.tf) adopts existing log groups or creates them
 before deployment. It sets 30-day retention on the web logs, their regional
 `.local` copy, the AI worker and the Google trigger when enabled. Applying this
 policy makes older events eligible for deletion without an archive. Export any

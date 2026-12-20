@@ -1,5 +1,6 @@
 variable "domain" {
-  type = string
+  type    = string
+  default = "catgpt.stream"
 }
 
 variable "function_name" {

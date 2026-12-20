@@ -1,4 +1,4 @@
-import { translateMeows } from './translate.js';
+import { translateMeows } from '../lib/translate.js';
 import { attempt } from '../lib/https.js';
 
 const get = id => document.getElementById(id);

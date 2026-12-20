@@ -46,7 +46,7 @@ resource "aws_cognito_user_pool" "app" {
 }
 
 locals {
-  app_origin = "https://${local.domain}"
+  app_origin = "https://${module.dns.domain}"
   origins    = [local.app_origin, "http://localhost:3000"]
   auth_environment = {
     COGNITO_DOMAIN        = "https://${module.dns.auth_domain}"

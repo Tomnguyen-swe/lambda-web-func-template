@@ -262,8 +262,8 @@ test('live reply paints before done, preserves scroll position and finishes in o
 });
 
 test('meow translations preserve lists, punctuation and paragraph breaks', async () => {
-  const { translateMeows } = await import('../src/frontend/src/messages/translate.js');
-  assert.equal(translateMeows('Meow'), 'Hello!');
+  const { translateMeows } = await import('../src/frontend/src/lib/translate.js');
+  assert.equal(translateMeows('Meow'), 'Hey!');
   const text = 'Meow meooooow...\n\n1. Meow?\n2. Meoow meow!\n• Meow.';
   const result = translateMeows(text);
   assert.match(result, /^.+\.\.\.\n\n1\. .+\?\n2\. .+!\n• .+\.$/);
@@ -291,11 +291,46 @@ test('translation toggles only the selected reply and leaves chat history intact
   assert.equal(thread.children[0].children.length, 1);
   const translate = thread.children[1].children[1].children[1];
   translate.onclick();
-  assert.equal(first.textContent, 'Hello!');
+  assert.equal(first.textContent, 'Hey!');
   assert.equal(translate.textContent, 'Show original');
   assert.equal(second.textContent, 'Meow');
   assert.equal(reply.message, 'Meow');
   translate.onclick();
   assert.equal(first.textContent, 'Meow');
   assert.equal(translate.textContent, 'Translate');
+});
+
+test('translations stay within four characters of each generated sentence length', async () => {
+  const { translateMeows } = await import('../src/frontend/src/lib/translate.js');
+  for (const end of ['', '.', '?', '!', '...']) {
+    for (let words = 1; words <= (end ? 10 : 1); words++) {
+      for (let vowels = 1; vowels <= 30; vowels++) {
+        const text = Array(words).fill('me' + 'o'.repeat(vowels) + 'w').join(' ') + end;
+        const translated = translateMeows(text);
+        assert.ok(Math.abs(translated.length - text.length) <= 4, translated);
+        assert.ok(translated.endsWith(end));
+      }
+    }
+  }
+});
+
+test('repeated meows get distinct readings within a reply and stay stable on replay', async () => {
+  const { translateMeows } = await import('../src/frontend/src/lib/translate.js');
+  const list = Array(6).fill('Meow?').join('\n');
+  const result = translateMeows(list);
+  assert.equal(new Set(result.split('\n')).size, 6);
+  assert.equal(translateMeows(list), result);
+});
+
+test('mixed meow lengths produce varied readings without losing the length bound', async () => {
+  const { translateMeows } = await import('../src/frontend/src/lib/translate.js');
+  const results = new Set();
+  for (let i = 1; i <= 30; i++) {
+    const sentence = 'Me' + 'o'.repeat(i) + 'w me' + 'o'.repeat(31 - i) + 'w!';
+    const result = translateMeows(sentence);
+    assert.ok(Math.abs(result.length - sentence.length) <= 4);
+    assert.ok(result.endsWith('!'));
+    results.add(result);
+  }
+  assert.ok(results.size >= 15);
 });

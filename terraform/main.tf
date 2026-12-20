@@ -26,7 +26,7 @@ locals {
 }
 
 resource "aws_lambdaweb_function" "web" {
-  depends_on = [aws_cloudwatch_log_group.app]
+  depends_on = [module.monitoring.log_group_names]
 
   function_name = var.function_name
 }
@@ -144,7 +144,7 @@ resource "aws_lambdaweb_function_endpoint" "dev" {
 
 # AI request queue and worker
 module "ai_worker" {
-  depends_on = [aws_cloudwatch_log_group.app]
+  depends_on = [module.monitoring.log_group_names]
 
   source             = "./modules/ai_worker"
   function_name      = var.function_name
@@ -179,4 +179,41 @@ output "endpoint_url" {
 output "origin_url" {
   description = "IAM-protected Lambda origin for CloudFront."
   value       = "https://${aws_lambdaweb_function_endpoint.dev.domain_name}"
+}
+
+module "dns" {
+  source = "./modules/dns"
+
+  providers = {
+    aws        = aws
+    aws.edge   = aws.edge
+    cloudflare = cloudflare
+  }
+
+  user_pool_id         = aws_cognito_user_pool.app.id
+  function_name        = var.function_name
+  function_arn         = aws_lambdaweb_function.web.arn
+  endpoint_arn         = aws_lambdaweb_function_endpoint.dev.arn
+  endpoint_domain_name = aws_lambdaweb_function_endpoint.dev.domain_name
+}
+
+output "cloudfront_domain" {
+  value = module.dns.cloudfront_domain
+}
+
+module "monitoring" {
+  source = "./modules/monitoring"
+
+  function_name  = var.function_name
+  endpoint_name  = aws_lambdaweb_function_endpoint.dev.endpoint_name
+  ai_name        = module.ai_worker.function_name
+  google_enabled = local.google_enabled
+  google_name    = one(module.link_google[*].function_name)
+}
+
+# Adopt log groups that Lambda created before Terraform managed them.
+import {
+  for_each = module.monitoring.existing_log_groups
+  to       = module.monitoring.aws_cloudwatch_log_group.app[each.key]
+  id       = each.value
 }

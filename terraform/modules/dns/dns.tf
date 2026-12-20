@@ -46,3 +46,7 @@ resource "cloudflare_dns_record" "site" {
 
   depends_on = [aws_lambdaweb_resource_policy.edge, aws_pricingplanmanager_subscription.site]
 }
+
+output "domain" {
+  value = var.domain
+}

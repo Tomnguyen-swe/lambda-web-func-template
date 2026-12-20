@@ -14,20 +14,20 @@ locals {
       namespace   = "AWS/Lambda/Web"
       metric_name = "HTTPResponseStatusClass5XX"
       dimensions = {
-        FunctionName = aws_lambdaweb_function.web.function_name
-        EndpointName = aws_lambdaweb_function_endpoint.dev.endpoint_name
+        FunctionName = var.function_name
+        EndpointName = var.endpoint_name
       }
     }
     ai = {
       namespace   = "AWS/Lambda"
       metric_name = "Errors"
-      dimensions  = { FunctionName = module.ai_worker.function_name }
+      dimensions  = { FunctionName = var.ai_name }
     }
-    }, local.google_enabled ? {
+    }, var.google_enabled ? {
     link-google = {
       namespace   = "AWS/Lambda"
       metric_name = "Errors"
-      dimensions  = { FunctionName = module.link_google[0].function_name }
+      dimensions  = { FunctionName = var.google_name }
     }
   } : {})
 }

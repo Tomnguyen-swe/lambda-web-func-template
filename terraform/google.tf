@@ -14,7 +14,7 @@ locals {
 }
 
 module "link_google" {
-  depends_on = [aws_cloudwatch_log_group.app]
+  depends_on = [module.monitoring.log_group_names]
 
   source             = "./modules/link_google"
   count              = local.google_enabled ? 1 : 0

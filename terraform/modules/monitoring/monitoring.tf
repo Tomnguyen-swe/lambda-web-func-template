@@ -3,7 +3,7 @@ locals {
     web       = "/aws/lambda/web/${var.function_name}"
     web_local = "/aws/lambda/web/${var.function_name}.local"
     ai        = "/aws/lambda/${var.function_name}-ai"
-    }, local.google_enabled ? {
+    }, var.google_enabled ? {
     google = "/aws/lambda/${var.function_name}-link-google"
   } : {})
 }
@@ -14,13 +14,16 @@ data "aws_cloudwatch_log_groups" "app" {
   log_group_name_prefix = each.value
 }
 
-import {
-  for_each = {
+output "existing_log_groups" {
+  value = {
     for key, name in local.log_groups : key => name
     if contains(data.aws_cloudwatch_log_groups.app[key].log_group_names, name)
   }
-  to = aws_cloudwatch_log_group.app[each.key]
-  id = each.value
+}
+
+# Only log groups must exist before Lambda runs. Alarms use the deployed names.
+output "log_group_names" {
+  value = { for key, group in aws_cloudwatch_log_group.app : key => group.name }
 }
 
 resource "aws_cloudwatch_log_group" "app" {
