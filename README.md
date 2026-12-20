@@ -95,8 +95,10 @@ Terraform derives the production callback and logout URLs from the domain in
 redirects `www` to that host before login.
 For local development, run `terraform output -json auth_environment` from terraform/
 after deployment. Copy the values to the root .env as KEY=value lines.
-Leave COGNITO_PROFILE_SCOPE unset until the Cognito client allows the profile scope.
-Local login defaults to openid and email.
+Local and production login request `openid email profile`. Set
+`COGNITO_PROFILE_SCOPE=false` only for a client without profile access.
+Google sign-in syncs the picture URL to Cognito. Linked password logins can
+display the same picture. If unavailable, the sidebar uses the CatGPT avatar.
 Run `npm run dev` from the project root and open http://localhost:3000/.
 Use localhost for the registered redirect and leave APP_ORIGIN unset locally.
 
@@ -261,3 +263,8 @@ or a bulleted or numbered list. It saves the assistant reply with ID
 Duplicate jobs skip saved replies. If streaming fails, reopening the chat
 retrieves the full reply from D1. Jobs that repeatedly fail before saving
 move to the dead-letter queue after five receives.
+
+
+## Next to Implement
+- redis caching chat messages as html using lpush approach
+- server rendering html intstead of js

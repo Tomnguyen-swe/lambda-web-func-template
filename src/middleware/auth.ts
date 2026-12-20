@@ -44,7 +44,7 @@ auth.get("/api/v1/auth/login", (req, res) => {
   const verifier = randomBytes(32).toString("base64url");
   res.cookie(attempt, [state, verifier, chatId].join("."), { ...options, maxAge: 600000 });
   const query = new URLSearchParams({
-    response_type: "code", client_id: clientId, scope: process.env.COGNITO_PROFILE_SCOPE === "true" ? "openid email profile" : "openid email", redirect_uri: redirectUri,
+    response_type: "code", client_id: clientId, scope: process.env.COGNITO_PROFILE_SCOPE === "false" ? "openid email" : "openid email profile", redirect_uri: redirectUri,
     state, code_challenge_method: "S256",
     code_challenge: createHash("sha256").update(verifier).digest("base64url")
   });
@@ -129,5 +129,9 @@ auth.get("/api/v1/auth/me", async (req, res) => {
   const name = field("name") ||
     [field("given_name"), field("family_name")].filter(Boolean).join(" ") ||
     field("preferred_username") || field("email").split("@")[0] || "Profile";
-  res.json({ name });
+  // A linked account keeps its last synced picture across sign-in methods.
+  const url = URL.parse(field("picture"));
+  const picture = url && url.protocol === "https:" && !url.username && !url.password && !url.port &&
+    /^lh[0-9]+\.googleusercontent\.com$/.test(url.hostname) ? url.href : undefined;
+  res.json({ name, picture });
 });

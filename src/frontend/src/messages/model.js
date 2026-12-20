@@ -47,10 +47,6 @@ export class MessageModel {
     return entry;
   }
 
-  canPrefetch() {
-    return this.#pending.size < 2;
-  }
-
   hasPendingMessages(chat) {
     return this.#pending.has(chat.id);
   }
@@ -91,7 +87,7 @@ export class MessageModel {
     if (this.hasFreshMessages(chat)) return null;
     const pending = this.#pending.get(id);
     if (pending) {
-      // A click takes ownership of a prefetch, even if the mouse then leaves.
+      // A click takes ownership of a prefetch, even if the page is then hidden.
       if (!background) pending.background = false;
       return pending.promise;
     }

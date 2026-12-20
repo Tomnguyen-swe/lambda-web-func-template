@@ -19,8 +19,17 @@ export class AccountView {
     };
   }
 
-  renderProfile(name) {
+  renderProfile(name, picture) {
     get('display-name').textContent = name;
-    get('avatar').setAttribute('aria-label', 'Account menu for ' + name);
+    const avatar = get('avatar');
+    avatar.setAttribute('aria-label', 'Account menu for ' + name);
+    const image = avatar.querySelector('img');
+    const fallback = () => {
+      image.onerror = null;
+      image.src = '/avatar.svg';
+    };
+    if (!picture) return fallback();
+    image.onerror = fallback;
+    image.src = picture;
   }
 }

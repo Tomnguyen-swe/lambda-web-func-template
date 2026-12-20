@@ -2,12 +2,21 @@ import { translateMeows } from '../lib/translate.js';
 import { attempt } from '../lib/https.js';
 
 const get = id => document.getElementById(id);
+const nearBottom = thread => thread.scrollHeight - thread.scrollTop - thread.clientHeight < 48;
 
 export class MessageView {
   #prompt = get('prompt');
   #thread = get('thread');
 
   bindMessageEvents({ submit, chooseExample }) {
+    const latest = get('scroll-latest');
+    const updateArrow = () => { latest.hidden = nearBottom(this.#thread); };
+    this.#thread.addEventListener('scroll', updateArrow, { passive: true });
+    new ResizeObserver(updateArrow).observe(this.#thread);
+    latest.onclick = () => {
+      this.#thread.scrollTop = this.#thread.scrollHeight;
+      updateArrow();
+    };
     this.#prompt.oninput = () => this.#renderSendButton();
     for (const button of document.querySelectorAll('[data-example]')) {
       button.onclick = () => {
@@ -105,7 +114,7 @@ export class MessageView {
     function paint(now) {
       frame = null;
       if (!article.isConnected) return;
-      const follow = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 48;
+      const follow = nearBottom(thread);
       const remaining = text.length - shown;
       const elapsed = Math.max(0, now - last);
       const rate = Math.max(0.065, remaining / 100);
@@ -146,6 +155,7 @@ export class MessageView {
   }
 
   renderMessages(chat, messages) {
+    get('scroll-latest').hidden = true;
     document.body.classList.toggle('active', messages.length > 0);
     this.renderChatTitle(chat);
     this.#thread.replaceChildren();

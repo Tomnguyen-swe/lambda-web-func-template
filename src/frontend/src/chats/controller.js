@@ -12,7 +12,6 @@ export class ChatController {
     this.view.bindChatEvents({
       select: this.selectChat,
       search: this.renderChats,
-      canPrefetch: () => this.threads.canPrefetch(),
       prefetch: this.prefetchChat,
       stopPrefetch: () => this.threads.stopPrefetch(),
     });
@@ -27,8 +26,7 @@ export class ChatController {
   prefetchChat = id => {
     const chat = this.model.findCachedChat(id);
     if (!chat || chat === this.model.current || this.threads.hasFreshMessages(chat)) return false;
-    void this.threads.getMessages(chat, true);
-    return true;
+    return this.threads.getMessages(chat, true);
   };
 
   renderChats = () => {

@@ -1,3 +1,4 @@
+import { createChatPrefetcher } from '../src/frontend/src/chats/prefetch.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { https, attempt, HttpError } from '../src/frontend/src/lib/https.js';
@@ -336,55 +337,70 @@ test('mixed meow lengths produce varied readings without losing the length bound
   assert.ok(results.size >= 15);
 });
 
-test('sidebar only prefetches visible chats every 300 ms during mouse hover', async t => {
-  const { ChatView } = await import('../src/frontend/src/chats/view.js');
-  t.mock.timers.enable({ apis: ['setInterval'] });
-  const sidebar = {};
-  const row = (chatId, top) => ({ dataset: { chatId }, getBoundingClientRect: () => ({ top, bottom: top + 30 }) });
-  const children = [row('first', 0), row('hovered', 30), row('third', 60), row('hidden', 90)];
-  const history = {
-    children, querySelector: () => children[1],
-    getBoundingClientRect: () => ({ top: 0, bottom: 90 }),
-  };
-  const nodes = { sidebar, history };
-  const globals = {
-    document: { getElementById: id => nodes[id] ?? {}, addEventListener() {} },
-    window: { addEventListener() {} },
-    matchMedia: () => ({ matches: false }),
-  };
-  for (const [key, value] of Object.entries(globals)) {
-    globalThis[key] = value;
-    t.after(() => delete globalThis[key]);
-  }
-  const view = new ChatView();
-  t.mock.method(view, 'renderSidebar', () => {});
-  const calls = [];
-  let capacity = true;
-  view.bindChatEvents({
-    canPrefetch: () => capacity,
-    prefetch: id => calls.push(id),
-    stopPrefetch: () => calls.push('stop'),
+function mockBrowser(t) {
+  globalThis.window = new EventTarget();
+  globalThis.document = new EventTarget();
+  t.after(() => {
+    delete globalThis.window;
+    delete globalThis.document;
   });
-  sidebar.onpointerenter({ pointerType: 'touch' });
-  t.mock.timers.tick(600);
-  sidebar.onpointerenter({ pointerType: 'mouse' });
-  t.mock.timers.tick(299);
+}
+
+test('idle prefetch runs without hover, skips the active chat and limits work to three histories', async t => {
+  mockBrowser(t);
+  const callbacks = new Set();
+  window.requestIdleCallback = callback => { callbacks.add(callback); return callback; };
+  window.cancelIdleCallback = callback => callbacks.delete(callback);
+  function idle() {
+    const [callback] = callbacks;
+    callbacks.delete(callback);
+    return callback();
+  }
+  const calls = [];
+  const first = Promise.withResolvers();
+  const { setChats } = createChatPrefetcher(id => {
+    calls.push(id);
+    return id === 'first' ? first.promise : Promise.resolve();
+  }, () => {});
+  setChats(['active', 'first', 'second', 'third', 'fourth'].map(id => ({ id })), { id: 'active' });
+  assert.deepEqual(calls, []);
+  const waiting = idle();
+  assert.deepEqual(calls, ['first']);
+  assert.equal(callbacks.size, 0);
+  first.resolve();
+  await waiting;
+  await idle();
+  await idle();
+  assert.deepEqual(calls, ['first', 'second', 'third']);
+  assert.equal(callbacks.size, 0);
+});
+
+test('WebView fallback waits for quiet after touch and pauses when hidden', async t => {
+  mockBrowser(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const calls = [];
+  const { setChats } = createChatPrefetcher(id => {
+    calls.push(id);
+    return Promise.resolve();
+  }, () => calls.push('stop'));
+  setChats([{ id: 'a' }, { id: 'b' }]);
+  t.mock.timers.tick(499);
+  document.dispatchEvent(new Event('touchmove'));
+  t.mock.timers.tick(499);
   assert.deepEqual(calls, []);
   t.mock.timers.tick(1);
-  assert.deepEqual(calls, ['hovered']);
-  capacity = false;
-  t.mock.timers.tick(300);
-  assert.deepEqual(calls, ['hovered']);
-  capacity = true;
-  t.mock.timers.tick(300);
-  assert.deepEqual(calls, ['hovered', 'first']);
-  sidebar.onpointerleave();
-  t.mock.timers.tick(900);
-  assert.deepEqual(calls, ['hovered', 'first', 'stop']);
-  sidebar.onpointerenter({ pointerType: 'mouse' });
-  t.mock.timers.tick(1500);
-  assert.deepEqual(calls.slice(3), ['hovered', 'first', 'third']);
-  sidebar.onpointerleave();
+  await Promise.resolve();
+  assert.deepEqual(calls, ['a']);
+  document.hidden = true;
+  document.dispatchEvent(new Event('visibilitychange'));
+  setChats([{ id: 'new' }]);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(calls, ['a', 'stop']);
+  document.hidden = false;
+  document.dispatchEvent(new Event('visibilitychange'));
+  t.mock.timers.tick(500);
+  await Promise.resolve();
+  assert.deepEqual(calls, ['a', 'stop', 'new']);
 });
 
 test('opening a prefetched chat shares the request and deletion clears the cached messages', async t => {
@@ -444,4 +460,72 @@ test('the cache expires after a minute and evicts old histories except the activ
   now += 60_000;
   await model.getMessages(chat);
   assert.equal(fetch.mock.callCount(), 22);
+});
+
+test('scroll arrow appears above the latest messages and returns to the bottom', t => {
+  let scroll;
+  const thread = {
+    scrollHeight: 900, clientHeight: 300, scrollTop: 600,
+    addEventListener(name, listener) { if (name === 'scroll') scroll = listener; },
+  };
+  const arrow = { hidden: true };
+  const nodes = { thread, 'scroll-latest': arrow };
+  globalThis.document = { getElementById: id => nodes[id] ?? {}, querySelectorAll: () => [] };
+  globalThis.ResizeObserver = class { observe() {} };
+  t.after(() => {
+    delete globalThis.document;
+    delete globalThis.ResizeObserver;
+  });
+  new MessageView().bindMessageEvents({});
+  thread.scrollTop = 200;
+  scroll();
+  assert.equal(arrow.hidden, false);
+  thread.scrollHeight += 100;
+  arrow.onclick();
+  assert.equal(thread.scrollTop, thread.scrollHeight);
+  assert.equal(arrow.hidden, true);
+  thread.scrollTop = 660;
+  scroll();
+  assert.equal(arrow.hidden, true);
+});
+
+test('a deliberate hover prioritizes an older chat without dropping the recent three', async t => {
+  mockBrowser(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const calls = [];
+  const { setChats, hover, cancelHover } = createChatPrefetcher(id => {
+    calls.push(id);
+    return Promise.resolve();
+  }, () => {});
+  setChats(['a', 'b', 'c', 'd', 'e'].map(id => ({ id })));
+  hover('e');
+  t.mock.timers.tick(149);
+  cancelHover();
+  hover('d');
+  t.mock.timers.tick(150);
+  for (let i = 0; i < 5; i++) {
+    t.mock.timers.tick(500);
+    await Promise.resolve();
+  }
+  assert.deepEqual(calls, ['d', 'a', 'b', 'c']);
+});
+
+test('account photo loads from the profile and falls back when missing or broken', async t => {
+  const { AccountView } = await import('../src/frontend/src/account/view.js');
+  const image = {};
+  const avatar = { setAttribute() {}, querySelector: () => image };
+  globalThis.document = { getElementById: id => id === 'avatar' ? avatar : {} };
+  t.after(() => delete globalThis.document);
+  const picture = 'https://lh3.googleusercontent.com/a/avatar';
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ name: 'Cat', picture }));
+  const view = new AccountView();
+  t.mock.method(view, 'bindThemeToggle', () => {});
+  await new AccountController(new AccountModel(), view).initializeAccount();
+  assert.equal(image.src, picture);
+  image.onerror();
+  assert.equal(image.src, '/avatar.svg');
+  assert.equal(image.onerror, null);
+  view.renderProfile('Cat', picture);
+  view.renderProfile('Cat');
+  assert.equal(image.src, '/avatar.svg');
 });

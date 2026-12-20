@@ -27,6 +27,7 @@ resource "aws_cognito_identity_provider" "google" {
     email          = "email"
     email_verified = "email_verified"
     username       = "sub"
+    picture        = "picture"
   }
   lifecycle {
     precondition {

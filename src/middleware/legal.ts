@@ -8,6 +8,7 @@ const pages = {
     body: `
       <h2>What we collect</h2>
       <p>When you sign in, we use an account identifier, your email address and any profile name supplied by your sign-in provider. We use these details to identify your account, show your profile and connect you with your chats.</p>
+      <p>If you sign in with Google, Amazon Cognito stores your profile picture URL. Your browser loads the picture from Google, including when you later sign in with a password on the same linked account.</p>
       <p>We store chat titles, messages, replies and timestamps so you can return to a conversation. Please keep passwords, payment details and other sensitive information out of your chats.</p>
       <h2>What happens when you delete a chat</h2>
       <p><strong>Deleting a chat hides it from your history.</strong> We mark the chat as deleted in our database. The chat and its messages can remain stored indefinitely. There is currently no automatic purge. To request permanent deletion, contact us below.</p>
@@ -70,7 +71,7 @@ for (const [path, page] of Object.entries(pages)) {
   <nav><a href="/"><img src="/tabby.svg" alt="" width="40">CatGPT</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>
   <main>
     <h1>${page.title}</h1>
-    <small>Last updated December 19, 2026</small>
+    <small>Last updated December 20, 2026</small>
     ${page.body}
   </main>
   <footer>Contact <a href="mailto:keith.chen.dev@gmail.com">keith.chen.dev@gmail.com</a></footer>

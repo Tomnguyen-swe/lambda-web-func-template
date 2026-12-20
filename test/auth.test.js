@@ -52,3 +52,21 @@ test('provider errors and mismatched callbacks do not restart login or clear a n
     assert.equal(response.getHeader('location'), undefined);
   }
 });
+
+test('profile returns the synced Google picture regardless of login method and ignores untrusted URLs', async t => {
+  const { CognitoJwtVerifier } = await import('aws-jwt-verify');
+  t.mock.method(CognitoJwtVerifier.prototype, 'verify', async () => ({
+    iss: process.env.COGNITO_ISSUER, sub: 'linked', exp: Math.floor(Date.now() / 1000) + 600,
+  }));
+  const photo = 'https://lh3.googleusercontent.com/a/avatar=s96-c';
+  let picture = photo;
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ sub: 'linked', name: 'Cat', picture }));
+  const json = t.mock.method(app.response, 'json');
+  for (picture of [photo, undefined, 'not a URL', 'http://lh3.googleusercontent.com/a', 'https://lh3.googleusercontent.com.example.org/a']) {
+    const res = await request('/api/v1/auth/me', '__Host-session=test');
+    assert.equal(res.statusCode, 200);
+    const profile = json.mock.calls.at(-1).arguments[0];
+    assert.equal(profile.name, 'Cat');
+    assert.equal(profile.picture, picture === photo ? photo : undefined);
+  }
+});

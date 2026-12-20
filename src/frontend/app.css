@@ -8,7 +8,7 @@ button { padding:9px; cursor:pointer; justify-content:center }
 button:hover,.search:hover,.search:focus-within,button[aria-current=true] { background:var(--hover) }
 :focus-visible { outline:2px solid var(--accent) }
 svg { width:19px; height:19px; flex:none; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round }
-.symbols,#shade,#expand,#compose,body:not(.active) #thread,.active #welcome,.active #suggestions { display:none }
+.symbols,#shade,#open-search,#expand,#compose,body:not(.active) #thread,.active #welcome,.active #suggestions { display:none }
 aside { --panel-width:264px; width:var(--panel-width); flex:none; display:flex; flex-direction:column; padding:0 12px; background:var(--side); border-right:1px solid var(--line) }
 .brand,header { min-height:65px; padding:0 10px; font-size:16px; letter-spacing:-.4px; font-weight:600 }
 .brand { font-size:19px; font-weight:700 }
@@ -32,25 +32,32 @@ nav p,.note { padding:8px 12px; color:var(--muted) }
 .remove:hover { color:#d54b42 }
 main { flex:1; min-width:0; display:flex; flex-direction:column; overflow:auto }
 header { padding:0 22px; flex:none }
+.active header { position:relative; background:var(--bg) }
+.active header::after {
+  content:""; position:absolute; inset:100% 0 auto; height:32px; pointer-events:none;
+  background:linear-gradient(to bottom,var(--bg),transparent)
+}
 header strong { font-weight:550; margin-right:auto }
-.closed #expand,.closed #compose { display:flex }
 footer { padding-bottom:10px }
 #avatar { width:100%; justify-content:flex-start; font-weight:600 }
 #avatar svg { margin-left:auto; color:var(--muted) }
 #avatar:has(+ :popover-open) { background:var(--hover) }
 #display-name { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
-#avatar img { border-radius:50% }
+#avatar img { border-radius:50%; object-fit:cover; flex:none }
 #account { position:fixed; inset:auto auto 68px 12px; margin:0; padding:5px; width:238px; border-radius:var(--form-radius); color:var(--ink); background:var(--bg); border:1px solid var(--line); box-shadow:0 6px 28px #0002 }
 #dock,article { width:min(760px,calc(100% - 36px)); margin-inline:auto }
 #dock { margin-block:auto; padding-bottom:9vh; flex:none }
-.active #dock { margin-block:0; padding:12px 0 0 }
+.active #dock { position:relative; margin-block:0; padding:12px 0 0 }
+#scroll-latest { position:absolute; bottom:calc(100% + 6px); left:50%; translate:-50% 0; width:36px; height:36px; padding:0; border:1px solid var(--line); border-radius:50%; background:var(--paper); box-shadow:0 2px 8px #0002 }
+#scroll-latest:hover { background:var(--hover) }
+#scroll-latest[hidden],body:not(.active) #scroll-latest { display:none }
 #welcome { text-align:center }
 #welcome img { display:block; margin:0 auto -12px; transition:transform .25s }
 #welcome img:hover { transform:rotate(-7deg) translateY(-4px) }
 h1 { font-size:clamp(26px,3vw,36px); letter-spacing:-1.4px; font-weight:550; margin:12px 0 22px }
 #composer { position:relative; background:var(--paper); border:1px solid var(--line); border-radius:var(--form-radius); padding:8px 10px 8px 18px; box-shadow:0 3px 16px #13291c0d,0 1px 3px #00000008 }
 #composer:focus-within { border-color:var(--muted) }
-#prompt { flex:1; padding:0; font-size:16px }
+#prompt { flex:1; border-radius:0; padding:4px 2px; font-size:16px; caret-color:var(--ink) }
 @media (max-width:480px) { #composer .badge { display:none } }
 .badge { font-size:12px; display:flex; align-items:center; gap:7px; color:var(--muted) }
 .badge::before { content:""; width:7px; height:7px; background:var(--accent); border-radius:50% }
@@ -60,7 +67,7 @@ h1 { font-size:clamp(26px,3vw,36px); letter-spacing:-1.4px; font-weight:550; mar
 #suggestions button { padding:9px 14px; border:1px solid var(--line); font-size:13px; gap:8px }
 #suggestions svg { color:var(--accent); width:16px }
 .hint { text-align:center; margin:14px 0 }
-#thread { flex:1; overflow:auto; padding-block:24px; min-height:100px }
+#thread { flex:1; overflow:auto; padding-block:32px 24px; min-height:100px }
 article { margin-bottom:24px; font-size:16px; line-height:1.65; overflow-wrap:anywhere }
 article p { margin:0; white-space:pre-wrap }
 .user p { width:fit-content; max-width:85%; margin-left:auto; background:var(--hover); border-radius:22px; padding:10px 17px }
@@ -68,6 +75,8 @@ article p { margin:0; white-space:pre-wrap }
 .assistant[aria-busy] button { visibility:hidden }
 .assistant[aria-busy] p::after { content:""; display:inline-block; width:.55em; height:.55em; border-radius:50%; margin-left:.18em; background:var(--accent); vertical-align:middle }
 @media (prefers-reduced-motion:no-preference) {
+  #scroll-latest { animation:pop-in .15s ease-out }
+  @keyframes pop-in { from { opacity:0; transform:translateY(5px) } }
   .assistant[aria-busy] p::after { animation:pulse .75s ease-in-out infinite alternate }
   @keyframes pulse { to { opacity:.35; transform:scale(.72) } }
 }
@@ -76,6 +85,7 @@ article p { margin:0; white-space:pre-wrap }
 .assistant button { width:fit-content; color:var(--muted); font-size:12px; padding:5px }
 .assistant button svg { width:16px }
 @media(max-width:760px) {
+  .closed #expand,.closed #compose { display:flex }
   aside { position:fixed; inset:0 auto 0 0; z-index:2; width:min(84vw,300px) }
   body.closed aside { transform:translateX(-100%) }
   body.closed #shade { opacity:0; pointer-events:none }
@@ -88,10 +98,20 @@ article p { margin:0; white-space:pre-wrap }
 }
 
 @media(width > 760px) {
-  body.closed aside { margin-left:calc(-1 * var(--panel-width)) }
+  aside { overflow:hidden }
+  .brand,#new { white-space:nowrap }
+  .closed aside { width:69px }
+  .closed .brand { padding:0 }
+  .closed .brand img,.closed .brand span,.closed #new span,.closed .search,
+  .closed aside h2,.closed #history,.closed .note,.closed #display-name,.closed #avatar svg { display:none }
+  .closed #collapse,.closed #new,.closed #open-search,.closed #avatar {
+    display:flex; align-items:center; justify-content:center; width:44px; height:44px; padding:0
+  }
+  .closed #collapse { color:var(--ink) }
+  .closed aside footer { margin-top:auto }
 }
 @media(prefers-reduced-motion:no-preference) {
-  .animate-sidebar aside { transition:margin-left 240ms cubic-bezier(.2,.8,.2,1) }
+  .animate-sidebar aside { transition:width 240ms cubic-bezier(.2,.8,.2,1) }
   @media(max-width:760px) {
     .animate-sidebar aside { transition-property:transform }
     .animate-sidebar #shade { transition:opacity 200ms ease }
