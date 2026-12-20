@@ -10,6 +10,7 @@
   "type": "commonjs",
   "dependencies": {
     "@upstash/redis": "^1.41.1",
-    "cloudflare": "^7.5.0"
+    "cloudflare": "^7.5.0",
+    "openai": "^7.80.0"
   }
 }
