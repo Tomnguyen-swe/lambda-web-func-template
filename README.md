@@ -1,10 +1,14 @@
 # CatGPT
 
-[Open CatGPT](https://6rv1nwv1l8kxqkfk.y3s.lambda-web.us-west-2.on.aws)
+[Open CatGPT](https://catgpt.stream)
 
 ## Architecture
 
-<a href="docs/architecture.dot.png"><img src="docs/architecture.svg" width="800" alt="CatGPT architecture showing Cognito login, the Lambda web app, S3 deployment, the SQS worker, Cloudflare D1, Upstash Redis, CloudWatch and SNS"></a>
+<a href="docs/architecture.dot.png?raw=true"><img src="docs/architecture.svg" width="100%" alt="CatGPT architecture showing Cloudflare DNS, CloudFront, WAF, Cognito sign-in, the Lambda web app, queued replies, storage and monitoring"></a>
+
+[Open the full-size diagram](docs/architecture.dot.png?raw=true) (2880 × 1950). Click to zoom in, then scroll or swipe to explore.
+
+Cloudflare DNS points the site to CloudFront and `auth.catgpt.stream` to Cognito. AWS WAF limits requests across the site. CloudFront signs requests to the Lambda web endpoint.
 
 Cognito handles sign-in and invokes the account-linking Lambda for Google registration.
 The Express app serves the frontend and verifies access tokens. S3 stores the deployment package.
@@ -13,7 +17,7 @@ The numbered steps trace chat delivery and monitoring. All three functions emit 
 
 The chat API uses Cloudflare D1. Message creation uses SQS and Upstash Redis Pub/Sub. The worker saves randomized meow replies in D1 before streaming them.
 
-[Edit in draw.io](docs/architecture.drawio) · [TerraVision graph](docs/architecture.tvg.json) · [Flow annotations](docs/architecture.annotations.yml) · [Full-size PNG (1920 × 1080)](docs/architecture.dot.png)
+[Edit in draw.io](docs/architecture.drawio) · [TerraVision graph](docs/architecture.tvg.json) · [Flow annotations](docs/architecture.annotations.yml)
 
 ## Getting started
 
@@ -47,8 +51,10 @@ Missing, deleted, and other users' chats return 404 on individual requests.
 ## Local Terraform settings
 
 On a fresh checkout, run `cp terraform/terraform.tfvars.example terraform/terraform.tfvars`
-from the project root. Set `app_origin` to your deployed HTTPS URL without a trailing
-slash. Keep the local file private and commit the example.
+from the project root. Keep the local file private. Set `cloudflare_terraform_token`
+to the DNS account token with Zone Read and DNS Edit for `catgpt.stream`.
+The app uses the separate `cloudflare_api_token` for D1. Terraform passes the DNS
+token only to the Cloudflare provider and omits it from state and saved plans.
 
 ## Terraform state
 
@@ -78,8 +84,9 @@ the frontend or API. Sign out clears the browser cookie and ends Cognito managed
 The app requests a new login when the access token expires. The Cognito browser
 session may still allow automatic sign-in.
 
-The production callback uses `app_origin` in terraform.tfvars. Keep it equal to
-the HTTPS endpoint URL without a trailing slash if the endpoint changes.
+Terraform derives the production callback and logout URLs from the domain in
+`terraform/dns.tf`. The public origin is `https://catgpt.stream` and CloudFront
+redirects `www` to that host before login.
 For local development, run `terraform output -json auth_environment` from terraform/
 after deployment. Copy the values to the root .env as KEY=value lines.
 Leave COGNITO_PROFILE_SCOPE unset until the Cognito client allows the profile scope.
@@ -87,15 +94,25 @@ Local login defaults to openid and email.
 Run `npm run dev` from the project root and open http://localhost:3000/.
 Use localhost for the registered redirect and leave APP_ORIGIN unset locally.
 
-## Renaming the Web Function
+## DNS and edge protection
 
-Changing the function name replaces the function and endpoint. The endpoint
-label follows the function name, while AWS assigns the hostname. Plan for a
-login interruption during the change. Run the deployment below, then run
-`terraform output -raw endpoint_url` from the terraform directory. Set
-`app_origin` in terraform.tfvars to that exact URL without a trailing slash.
-Review a fresh plan and apply it to update Cognito and the Lambda revision.
-Test sign-in and sign-out on the new URL before sharing it.
+The [dns module](terraform/modules/dns) manages Cloudflare DNS, ACM, CloudFront,
+WAF and the Lambda origin access policy. The root module passes in the domain
+and Lambda endpoint and configures the AWS and Cloudflare providers.
+
+Cloudflare serves DNS only. Terraform creates the ACM validation CNAMEs and keeps
+them for renewal. A single certificate in us-east-1 covers the apex and www.
+CloudFront forwards cookies and query strings with caching disabled. Its origin
+access control signs requests to the IAM-protected Lambda Web endpoint.
+
+AWS WAF applies one site-wide limit of 2,000 requests per IP over five minutes.
+Enforcement is approximate. Blocked requests receive HTTP 403.
+Terraform requests the CloudFront Free plan before publishing the site records.
+
+Renaming the Web Function changes its AWS hostname. CloudFront follows the
+endpoint resource, so the public origin stays the same. Use `terraform output
+-raw endpoint_url` for the public URL and `terraform output -raw origin_url`
+for the signed-request origin.
 
 ## Build and deploy
 

@@ -19,3 +19,10 @@ variable "cloudflare_id" {
 variable "cloudflare_d1_db_id" {
   type = string
 }
+
+variable "cloudflare_terraform_token" {
+  description = "Cloudflare Zone Read and DNS Edit for catgpt.stream only."
+  type        = string
+  sensitive   = true
+  ephemeral   = true
+}

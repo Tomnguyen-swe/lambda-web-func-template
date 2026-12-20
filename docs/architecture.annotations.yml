@@ -1,8 +1,14 @@
 connect:
+  aws_cloudfront_distribution.site:
+    - aws_lambda_function.web: Signed request
+    - tv_aws_users.browser: Stream response
+  tv_aws_server.cloudflare_dns:
+    - aws_cloudfront_distribution.site: catgpt.stream and www
+    - aws_cognito_user_pool.login: auth.catgpt.stream
   aws_s3_bucket.artifacts:
     - aws_lambda_function.web: Deploy
   aws_lambda_function.web:
-    - tv_aws_users.browser: Stream response
+    - aws_cloudfront_distribution.site: Stream response
     - tv_aws_database.upstash_redis: Subscribe
     - tv_aws_database.cloudflare_d1: Read / write
     - aws_cloudwatch_metric_alarm.errors: HTTP 5xx

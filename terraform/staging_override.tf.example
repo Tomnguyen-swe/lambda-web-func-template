@@ -1,0 +1,7 @@
+# Temporary first deployment only. Preserve current access until CloudFront is ready.
+locals {
+  app_origin = "https://6rv1nwv1l8kxqkfk.y3s.lambda-web.us-west-2.on.aws"
+}
+resource "aws_lambdaweb_function_endpoint" "dev" {
+  auth_type = "ApplicationManaged"
+}

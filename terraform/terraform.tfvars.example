@@ -1,6 +1,6 @@
-region        = "us-west-2"
-function_name = "sample-app"
-app_origin    = "https://your-application-url.com"
+function_name = "catgpt-app"
+
+cloudflare_terraform_token = "your-zone-scoped-dns-token"
 
 upstash_redis_rest_url   = "your-upstash-redis-rest-url"
 upstash_redis_rest_token = "your-upstash-redis-rest-token"

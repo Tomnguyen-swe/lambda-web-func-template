@@ -4,7 +4,8 @@ variable "region" {
 }
 
 variable "function_name" {
-  type = string
+  type    = string
+  default = "catgpt-app"
 }
 
 variable "ai_worker_enabled" {
@@ -114,7 +115,7 @@ resource "aws_lambdaweb_function_revision" "app" {
       AWS_LAMBDA_NODEJS_ENTRYPOINT = "src/index.js"
       METRICS_FUNCTION_NAME        = var.function_name
       AI_QUEUE_URL                 = module.ai_worker.queue_url
-      APP_ORIGIN                   = var.app_origin
+      APP_ORIGIN                   = local.app_origin
       NODE_ENV                     = "production"
     })
   }
@@ -131,7 +132,7 @@ resource "aws_lambdaweb_function_endpoint" "dev" {
   function_name        = aws_lambdaweb_function.web.function_name
   endpoint_name        = "${var.function_name}-dev"
   endpoint_type        = "HomeRegion"
-  auth_type            = "ApplicationManaged"
+  auth_type            = "IamAuth"
   auto_deployment_mode = "LatestRevision"
 
   depends_on = [aws_lambdaweb_function_revision.app]
@@ -171,13 +172,11 @@ output "function_name" {
 }
 
 output "endpoint_url" {
-  value = "https://${aws_lambdaweb_function_endpoint.dev.domain_name}"
+  description = "Public application URL and Cognito origin."
+  value       = local.app_origin
 }
 
-
-check "login_origin" {
-  assert {
-    condition     = var.app_origin == "https://${aws_lambdaweb_function_endpoint.dev.domain_name}"
-    error_message = "Set app_origin in terraform.tfvars to the new endpoint_url and apply again to update Cognito and the Lambda callback."
-  }
+output "origin_url" {
+  description = "IAM-protected Lambda origin for CloudFront."
+  value       = "https://${aws_lambdaweb_function_endpoint.dev.domain_name}"
 }

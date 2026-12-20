@@ -1,6 +1,7 @@
 {
   "tv_aws_users.browser": [
-    "aws_lambda_function.web",
+    "tv_aws_server.cloudflare_dns",
+    "aws_cloudfront_distribution.site",
     "aws_cognito_user_pool.login"
   ],
   "aws_cognito_user_pool.login": [
@@ -17,8 +18,8 @@
     "tv_aws_database.cloudflare_d1",
     "aws_cloudwatch.catgpt_metrics",
     "aws_cloudwatch_metric_alarm.errors",
-    "tv_aws_users.browser",
-    "tv_aws_database.upstash_redis"
+    "tv_aws_database.upstash_redis",
+    "aws_cloudfront_distribution.site"
   ],
   "aws_sqs_queue.requests": [
     "aws_lambda_function.ai_worker",
@@ -43,5 +44,22 @@
   ],
   "aws_sns_topic.alerts": [
     "tv_aws_email.subscriber"
+  ],
+  "tv_aws_server.cloudflare_dns": [
+    "aws_cloudfront_distribution.site",
+    "aws_cognito_user_pool.login"
+  ],
+  "aws_cloudfront_distribution.site": [
+    "aws_lambda_function.web",
+    "tv_aws_users.browser"
+  ],
+  "aws_wafv2_web_acl.site": [
+    "aws_cloudfront_distribution.site"
+  ],
+  "aws_acm_certificate.site": [
+    "aws_cloudfront_distribution.site"
+  ],
+  "aws_acm_certificate.auth": [
+    "aws_cognito_user_pool.login"
   ]
 }
