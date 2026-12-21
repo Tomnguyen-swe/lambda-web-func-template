@@ -26,6 +26,10 @@ test('frontend tuples handle HTTP, JSON, network and synchronous failures', asyn
   assert.deepEqual(await attempt(() => { throw offline; }), [null, offline]);
 });
 
+function page(data, next_cursor = null) {
+  return Response.json({ data, next_cursor });
+}
+
 function createView() {
   return {
     query: '',
@@ -59,7 +63,7 @@ async function setup(t, respond) {
     const method = init.method ?? 'GET';
     const body = init.body && JSON.parse(init.body);
     calls.push([method, url, body]);
-    if (method === 'GET' && url === '/api/v1/chats') return Response.json([]);
+    if (method === 'GET' && url === '/api/v1/chats') return page([]);
     return respond(method, url, body);
   });
   const sidebar = createView();
@@ -133,7 +137,7 @@ test('chat creation failure stops before posting a message', async t => {
 test('saved chats load their history, support search and delete', async t => {
   const { sidebar, thread, calls } = await setup(t, (method, url, body) => {
     if (method === 'DELETE') return new Response(null, { status: 204 });
-    if (url.includes('messages?')) return Response.json([
+    if (url.includes('messages?')) return page([
       { role: 'assistant', message: 'Four paws' }, { role: 'user', message: 'Hello' },
     ]);
     return Response.json({ id: 'chat', name: 'Hello', ...body });
@@ -166,7 +170,7 @@ test('profile failures leave the default name and theme toggle usable', async t 
 
 test('history navigation restores saved conversations and clears unavailable ones', async t => {
   const { sidebar, thread, chats, routes } = await setup(t, (_, url, body) => {
-    if (url.includes('messages?')) return Response.json([{ role: 'user', message: 'saved' }]);
+    if (url.includes('messages?')) return page([{ role: 'user', message: 'saved' }]);
     return Response.json({ ...body, id: 'saved-chat', name: 'saved' });
   });
   await thread.events.submit('saved');
@@ -419,7 +423,7 @@ test('opening a prefetched chat shares the request and deletion clears the cache
   assert.ok(sidebar.events.prefetch(chat.id));
   const open = sidebar.select(chat);
   sidebar.events.stopPrefetch();
-  deferred.resolve(Response.json([{ message: 'Meow' }, { message: 'Hi' }]));
+  deferred.resolve(page([{ message: 'Meow' }, { message: 'Hi' }]));
   await open;
   assert.deepEqual(thread.messages.map(row => row.message), ['Hi', 'Meow']);
   await sidebar.select(null);
@@ -440,7 +444,7 @@ test('cancelled and deleted prefetches cannot restore stale messages', async t =
   assert.ok(fetch.mock.calls[0].arguments[1].signal.aborted);
   const second = model.getMessages(chat, true);
   model.forgetMessages(chat);
-  delayed.resolve(Response.json([{ message: 'stale' }]));
+  delayed.resolve(page([{ message: 'stale' }]));
   await Promise.all([first, second]);
   assert.deepEqual(model.getCachedMessages(chat), []);
 });
@@ -450,7 +454,7 @@ test('the cache expires after a minute and evicts old histories except the activ
   const chat = { id: 'active' };
   let now = 1000;
   t.mock.method(Date, 'now', () => now);
-  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json([]));
+  const fetch = t.mock.method(globalThis, 'fetch', async () => page([]));
   await model.getMessages(chat);
   model.selectChat(chat);
   for (let i = 0; i < 20; i++) await model.getMessages({ id: String(i) }, true);
@@ -660,4 +664,57 @@ test('only a mobile scroll toward newer messages dismisses the composer keyboard
   mobile.matches = true;
   swipe(100, 60);
   assert.equal(prompt.blur.mock.callCount(), 1);
+});
+
+test('chat search and deep links work beyond page one without consuming the sidebar cursor', async t => {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    calls.push(url);
+    if (url === '/api/v1/chats') return page([{ id: 'a', name: 'First' }], 'older');
+    if (url === '/api/v1/chats/b') return Response.json({ id: 'b', name: 'Second' });
+    if (url === '/api/v1/chats?q=Third') return page([{ id: 'c', name: 'Third' }]);
+    if (url === '/api/v1/chats?cursor=older') return page([{ id: 'b' }, { id: 'c' }]);
+    throw new Error(url);
+  });
+  const view = createView();
+  const model = new ChatModel();
+  const controller = new ChatController(model, view);
+  await controller.initializeChats({
+    initialId: 'b', run: fn => fn(), navigate() {}, onSelect() {}, threads: new MessageModel(),
+  });
+  assert.equal(view.selected.id, 'b');
+  view.query = 'Third';
+  await view.events.search();
+  assert.deepEqual(view.chats.map(chat => chat.id), ['c']);
+  view.query = '';
+  await view.events.search();
+  await controller.loadMore();
+  assert.deepEqual(view.chats.map(chat => chat.id), ['a', 'b', 'c']);
+  assert.equal(view.chats[1], view.selected);
+  assert.equal(model.hasMore, false);
+  assert.equal(calls.length, 4);
+});
+
+test('older message pages prepend in chronological order and ignore stale requests', async t => {
+  const late = Promise.withResolvers();
+  const chat = { id: 'chat' };
+  const model = new MessageModel();
+  const fetch = t.mock.method(globalThis, 'fetch', async url => {
+    if (url.endsWith('cursor=first')) return page([{ id: 2 }, { id: 1 }], 'second');
+    if (url.endsWith('cursor=second')) return late.promise;
+    return page([{ id: 4 }, { id: 3 }], 'first');
+  });
+  await model.getMessages(chat, true);
+  model.selectChat(chat);
+  const [older] = await model.getOlderMessages(chat);
+  assert.deepEqual(older.map(row => row.id), [1, 2]);
+  assert.deepEqual(model.getCachedMessages(chat).map(row => row.id), [1, 2, 3, 4]);
+  const pending = model.getOlderMessages(chat);
+  await model.getOlderMessages(chat);
+  assert.equal(fetch.mock.callCount(), 3);
+  model.selectChat(null);
+  late.resolve(page([{ id: 0 }]));
+  assert.deepEqual(await pending, []);
+  assert.equal(model.getCachedMessages(chat).length, 4);
+  assert.equal(model.hasOlderMessages(chat), true);
 });

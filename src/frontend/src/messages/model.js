@@ -1,3 +1,4 @@
+import { getPage } from '../lib/pagination.js';
 import { https } from '../lib/https.js';
 
 const cacheLifetime = 60_000;
@@ -32,9 +33,9 @@ export class MessageModel {
   #pending = new Map();
   #activeId;
 
-  #cache(id, messages, fresh) {
+  #cache(id, messages, fresh, cursor = null) {
     this.#threads.delete(id);
-    const entry = { messages, expires: fresh ? Date.now() + cacheLifetime : 0 };
+    const entry = { messages, cursor, expires: fresh ? Date.now() + cacheLifetime : 0 };
     this.#threads.set(id, entry);
     if (this.#threads.size > maxCachedChats) {
       for (const key of this.#threads.keys()) {
@@ -94,18 +95,34 @@ export class MessageModel {
 
     const controller = new AbortController();
     const request = { controller, background };
-    request.promise = https('/api/v1/messages?chat_id=' + encodeURIComponent(id), {
-      signal: controller.signal,
-    }).then(([rows, error]) => {
+    const url = '/api/v1/messages?chat_id=' + encodeURIComponent(id);
+    request.promise = getPage(url, null, controller.signal).then(([page, error]) => {
       if (this.#pending.get(id) !== request) return error ?? new Error('Cancelled');
       this.#pending.delete(id);
       if (error) return error;
-      if (!Array.isArray(rows)) return new Error('Invalid message history');
-      this.#cache(id, rows.reverse(), true);
+      this.#cache(id, page.data.reverse(), true, page.next_cursor);
       return null;
     });
     this.#pending.set(id, request);
     return request.promise;
+  }
+
+  hasOlderMessages(chat) {
+    return Boolean(this.#threads.get(chat?.id)?.cursor);
+  }
+
+  async getOlderMessages(chat) {
+    const entry = this.#threads.get(chat.id);
+    if (!entry?.cursor || entry.loading || this.#activeId !== chat.id) return [];
+    entry.loading = true;
+    const [page, error] = await getPage('/api/v1/messages?chat_id=' + encodeURIComponent(chat.id), entry.cursor);
+    entry.loading = false;
+    if (this.#threads.get(chat.id) !== entry || this.#activeId !== chat.id) return [];
+    if (error) return [null, error];
+    const older = page.data.reverse();
+    entry.messages.unshift(...older);
+    entry.cursor = page.next_cursor;
+    return [older, null];
   }
 
   selectChat(chat) {
@@ -144,7 +161,8 @@ export class MessageModel {
     const messages = this.getCachedMessages(chat);
     messages.push(row);
     // Partial replies must be fetched again if the stream is interrupted.
-    const entry = this.#cache(chat.id, messages, false);
+    const entry = this.#threads.get(chat.id) ?? this.#cache(chat.id, messages, false);
+    entry.expires = 0;
     return [row, null, replies && this.streamReplies(replies, entry, stream)];
   }
 

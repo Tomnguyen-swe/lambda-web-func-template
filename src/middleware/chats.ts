@@ -1,3 +1,4 @@
+import { decodeCursor, page } from "../lib/cursor.ts";
 import { databaseFailure } from "../lib/request-log.ts";
 import { randomUUID } from "node:crypto";
 import { json, Router } from "express";
@@ -5,13 +6,21 @@ import { query } from "../lib/cloudflare.ts";
 
 export const chats = Router();
 
-chats.get("/", async (_req, res) => {
+chats.get("/", async (req, res) => {
+  const search = req.query.q ?? "";
+  if (typeof search !== "string") return void res.sendStatus(400);
+  const limit = 20;
+  const cursor = decodeCursor(req.query.cursor, "chats");
+  if (!cursor) return void res.status(400).json({ error: "Invalid cursor" });
   const [rows, error] = await query(
-    "SELECT * FROM vw_chats WHERE user_id = ? ORDER BY date_created DESC, id DESC",
-    [res.locals.userId],
+    `SELECT * FROM vw_chats WHERE user_id = ?
+     ${search ? "AND instr(lower(coalesce(name, 'New chat')), lower(?)) > 0" : ""}
+     ${cursor.length ? "AND (date_created, id) < (?, ?)" : ""}
+     ORDER BY date_created DESC, id DESC LIMIT ?`,
+    [res.locals.userId, ...(search ? [search] : []), ...cursor, String(limit + 1)],
   );
   if (error) return databaseFailure(res, error);
-  res.json(rows);
+  res.json(page(rows, "chats", limit));
 });
 
 chats.get("/:id", async (req, res) => {

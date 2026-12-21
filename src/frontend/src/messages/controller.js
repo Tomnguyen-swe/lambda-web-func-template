@@ -18,7 +18,7 @@ export class MessageController {
         const [message, error, replies] = await this.model.createMessage(chat, text);
         if (error) return this.view.renderError('Could not save your message. Try sending again.');
         this.messageId = message.id;
-        this.view.renderMessages(chat, this.model.getCachedMessages(chat));
+        this.renderMessages(chat);
         if (replies) void this.renderReplies(replies);
         if (message.reply_status === 'stream_failed') this.view.renderError('Message saved. Could not connect to the reply stream.');
         if (message.reply_status === 'queue_failed') {
@@ -26,6 +26,17 @@ export class MessageController {
         }
       }),
     });
+  }
+
+  renderMessages(chat) {
+    const loadOlder = async () => {
+      this.view.renderError('');
+      const [older, error] = await this.model.getOlderMessages(chat);
+      if (error) return this.view.renderError('Could not load older messages. Try again.');
+      if (older) this.view.prependMessages(older, this.model.hasOlderMessages(chat) ? loadOlder : null);
+    };
+    this.view.renderMessages(chat, this.model.getCachedMessages(chat),
+      this.model.hasOlderMessages(chat) ? loadOlder : null);
   }
 
   async renderReplies(replies) {
@@ -46,7 +57,7 @@ export class MessageController {
     if (error) return error;
     this.model.selectChat(chat);
     this.messageId = null;
-    this.view.renderMessages(chat, this.model.getCachedMessages(chat));
+    this.renderMessages(chat);
     return null;
   }
 }

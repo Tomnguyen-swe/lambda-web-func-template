@@ -205,27 +205,45 @@ test("message listings distinguish user and assistant roles", async t => {
     "INSERT INTO messages(id,message,chat_id,role) VALUES ('3','Bad','chat','other')"
   ), /CHECK constraint failed/);
   const { body } = await request("GET", "/messages?chat_id=chat");
-  assert.deepEqual(body.map(row => row.role), ["assistant", "user"]);
+  assert.deepEqual(body.data.map(row => row.role), ["assistant", "user"]);
 });
 
-test("chat and message lists return all owned rows in stable order", async t => {
+test("chat and message lists return owned rows newest first with stable ties", async t => {
   const sql = setupDatabase(t);
   const addChat = sql.prepare("INSERT INTO chats(id,name,user_id,date_created) VALUES (?, 'chat', 'alice', '2026-01-01 00:00:00')");
   const addMessage = sql.prepare("INSERT INTO messages(id,message,chat_id,date_created) VALUES (?, 'hello', '01', '2026-01-01 00:00:00')");
-  for (let i = 1; i <= 27; i++) {
+  for (let i = 1; i <= 63; i++) {
     const id = String(i).padStart(2, "0");
     addChat.run(id);
     addMessage.run(id);
   }
   sql.exec("INSERT INTO messages(id,message,chat_id) VALUES ('other','other','02')");
-  const expected = Array.from({ length: 27 }, (_, i) => String(27 - i).padStart(2, "0"));
+  // Make the first inserted row newest to distinguish date ordering from ID or rowid ordering.
+  sql.exec(`
+    UPDATE chats SET date_created = '2026-01-02 00:00:00' WHERE id = '01';
+    UPDATE messages SET date_created = '2026-01-02 00:00:00' WHERE id = '01';
+  `);
+  const expected = ["01", ...Array.from({ length: 62 }, (_, i) => String(63 - i).padStart(2, "0"))];
   for (const path of ["/chats", "/messages?chat_id=01"]) {
-    const { body } = await request("GET", path);
-    assert.deepEqual(body.map(row => row.id), expected);
-    assert.deepEqual((await request("GET", path, undefined, "bob")).body, []);
+    const separator = path.includes("?") ? "&" : "?";
+    const ids = [];
+    let cursor = null;
+    do {
+      const { body } = await request("GET", path + (cursor ? separator + "cursor=" + cursor : ""));
+      assert.equal(body.data.length, Math.min(path === "/chats" ? 20 : 30, expected.length - ids.length));
+      for (const row of body.data) {
+        assert.equal("cursor_rowid" in row, false);
+        ids.push(row.id);
+      }
+      cursor = body.next_cursor;
+      if (cursor) assert.match(cursor, /^[A-Za-z0-9_-]+$/);
+    } while (cursor);
+    assert.deepEqual(ids, expected);
+    assert.equal((await request("GET", path + separator + "cursor=bad")).status, 400);
+    assert.deepEqual((await request("GET", path, undefined, "bob")).body, { data: [], next_cursor: null });
   }
   await request("DELETE", "/chats/01");
-  assert.deepEqual((await request("GET", "/messages?chat_id=01")).body, []);
+  assert.deepEqual((await request("GET", "/messages?chat_id=01")).body, { data: [], next_cursor: null });
 });
 
 test("chat routes enforce ownership and soft deletion against the SQLite schema", async t => {
@@ -238,8 +256,8 @@ test("chat routes enforce ownership and soft deletion against the SQLite schema"
   assert.match(chat.id, /^[a-f0-9-]{36}$/);
   const path = "/chats/" + chat.id;
   assert.deepEqual(await request("GET", path), { status: 200, body: chat });
-  assert.deepEqual((await request("GET", "/chats")).body, [chat]);
-  assert.deepEqual((await request("GET", "/chats", undefined, "bob")).body, []);
+  assert.deepEqual((await request("GET", "/chats")).body, { data: [chat], next_cursor: null });
+  assert.deepEqual((await request("GET", "/chats", undefined, "bob")).body, { data: [], next_cursor: null });
   for (const method of ["GET", "DELETE"]) {
     assert.equal((await request(method, path, undefined, "bob")).status, 404);
   }
@@ -249,7 +267,7 @@ test("chat routes enforce ownership and soft deletion against the SQLite schema"
   assert.deepEqual(sql.prepare("SELECT * FROM messages").all(), originalMessages);
   assert.equal((await request("DELETE", path)).status, 404);
   assert.equal((await request("GET", path)).status, 404);
-  assert.deepEqual((await request("GET", "/chats")).body, []);
+  assert.deepEqual((await request("GET", "/chats")).body, { data: [], next_cursor: null });
   assert.ok(sql.prepare("SELECT date_deleted FROM chats").get().date_deleted);
   assert.deepEqual(sql.prepare("SELECT * FROM vw_messages").all(), []);
 });
@@ -334,4 +352,23 @@ test("request IDs correlate safe D1 and unexpected error logs without logging no
   assert.equal(logs[1].errorType, "TypeError");
   assert.equal(logs[1].operation, "Express");
   assert.doesNotMatch(JSON.stringify(logs), /private|alice|SecretError/);
+});
+
+test("chat cursors survive a deleted boundary and search stays scoped to the owner", async t => {
+  const sql = setupDatabase(t);
+  const insert = sql.prepare("INSERT INTO chats(id, name, user_id, date_created) VALUES (?, ?, ?, '2026-01-01 00:00:00')");
+  for (let i = 10; i <= 31; ++i) insert.run(String(i), "Cats", "alice");
+  insert.run("32", "Cats", "bob");
+  insert.run("33", "Dogs", "alice");
+  const first = (await request("GET", "/chats?q=cAt")).body;
+  assert.equal(first.data.length, 20);
+  assert.equal(first.data.at(-1).id, "12");
+  await request("DELETE", "/chats/12");
+  insert.run("34", "Cats", "alice");
+  const path = "/chats?q=cAt&cursor=" + first.next_cursor;
+  const second = (await request("GET", path)).body;
+  assert.deepEqual(second.data.map(row => row.id), ["11", "10"]);
+  assert.equal(second.next_cursor, null);
+  assert.deepEqual((await request("GET", path, undefined, "bob")).body.data, []);
+  assert.equal((await request("GET", "/messages?chat_id=10&cursor=" + first.next_cursor)).status, 400);
 });

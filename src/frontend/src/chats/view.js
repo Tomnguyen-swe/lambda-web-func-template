@@ -1,3 +1,4 @@
+import { pageButton } from '../lib/pagination.js';
 import { chatTitle } from './title.js';
 import { createChatPrefetcher } from './prefetch.js';
 
@@ -7,6 +8,8 @@ const chatDialogOpen = () => get('delete-chat').open || get('rename-chat').open;
 
 export class ChatView {
   #prefetcher;
+  #more;
+  #searchTimer;
   #mobile = matchMedia('(max-width:760px)');
 
   getOpenPopover() {
@@ -67,11 +70,16 @@ export class ChatView {
     });
 
     get('new').onclick = get('compose').onclick = () => select(null);
-    get('search').oninput = search;
+    get('search').oninput = () => {
+      clearTimeout(this.#searchTimer);
+      get('history').scrollTop = 0;
+      this.#searchTimer = setTimeout(search, 200);
+    };
   }
 
   resetSidebar() {
     this.getOpenPopover()?.hidePopover();
+    clearTimeout(this.#searchTimer);
     get('search').value = '';
     if (this.#mobile.matches) this.renderSidebar(false);
   }
@@ -109,12 +117,14 @@ export class ChatView {
     input.select();
   }
 
-  renderChats(chats, current, select, deleteChat, renameChat) {
+  renderChats(chats, current, select, deleteChat, renameChat, loadMore) {
     const menu = get('chat-actions');
     menu.hidePopover();
     this.#prefetcher.setChats(chats, current);
     const query = this.getSearchText();
     const list = get('history');
+    const scrollTop = list.scrollTop;
+    this.#more?.disconnect();
     list.replaceChildren();
     for (const chat of chats) {
       const item = document.createElement('div');
@@ -151,6 +161,11 @@ export class ChatView {
       item.append(link, more);
       list.append(item);
     }
+    if (loadMore) {
+      this.#more = pageButton(list, 'Load older chats', loadMore);
+      list.append(this.#more.button);
+    }
+    list.scrollTop = scrollTop;
     if (!list.childElementCount) {
       const empty = document.createElement('p');
       empty.textContent = query ? 'No chats found' : 'Your chats will appear here.';

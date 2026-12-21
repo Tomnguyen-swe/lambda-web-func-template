@@ -129,3 +129,4 @@ article p { margin:0; white-space:pre-wrap }
     .animate-sidebar #shade { transition:opacity 200ms ease }
   }
 }
+.load-more { margin:8px auto; color:var(--muted); font-size:13px }

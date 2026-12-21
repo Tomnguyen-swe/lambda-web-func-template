@@ -1,3 +1,4 @@
+import { decodeCursor, page } from "../lib/cursor.ts";
 import { databaseFailure, recordFailure } from "../lib/request-log.ts";
 import { randomUUID } from "node:crypto";
 import { json, Router } from "express";
@@ -18,14 +19,20 @@ messages.get("/", async (req, res) => {
   if (typeof chatId !== "string" || !chatId.trim()) {
     return void res.status(400).json({ error: "chat_id is required" });
   }
+  const limit = 30;
+  const cursor = decodeCursor(req.query.cursor, "messages");
+  if (!cursor) return void res.status(400).json({ error: "Invalid cursor" });
   const [rows, error] = await query(
-    `SELECT m.id, m.message, m.role, m.chat_id, c.user_id, m.date_created, m.date_updated FROM messages m JOIN vw_chats c ON c.id = m.chat_id
+    `SELECT m.id, m.message, m.role, m.chat_id, c.user_id, m.date_created, m.date_updated,
+            CAST(m.rowid AS TEXT) AS cursor_rowid
+     FROM messages m JOIN vw_chats c ON c.id = m.chat_id
      WHERE c.user_id = ? AND m.chat_id = ? AND m.date_deleted IS NULL
-     ORDER BY m.date_created DESC, m.rowid DESC`,
-    [res.locals.userId, chatId],
+     ${cursor.length ? "AND (m.date_created, m.rowid) < (?, CAST(? AS INTEGER))" : ""}
+     ORDER BY m.date_created DESC, m.rowid DESC LIMIT ?`,
+    [res.locals.userId, chatId, ...cursor, String(limit + 1)],
   );
   if (error) return databaseFailure(res, error);
-  res.json(rows);
+  res.json(page(rows, "messages", limit));
 });
 
 messages.post("/", json(), async (req, res) => {

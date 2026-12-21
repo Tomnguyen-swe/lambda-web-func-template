@@ -28,7 +28,11 @@ All chat operations use the signed-in user's Cognito ID.
 | PUT | `/api/v1/chats/:id` | Rename an active chat with `{"name":"New title"}` |
 | DELETE | `/api/v1/chats/:id` | Soft-delete the chat (204) |
 
-Both lists return all matching active records in a single JSON array.
+Both list endpoints return `{"data": [...], "next_cursor": "…"}` with up to 20 chats or 30 messages, newest first. Start without a cursor, then pass the returned token as `cursor` on the next request. Stop when `next_cursor` is `null`. Keep the same `chat_id` for messages or the same optional `q` title search for chats. Invalid cursors return 400.
+
+The Base64URL cursor contains the last creation timestamp and a tie-breaker (chat ID or message rowid). Every request checks ownership and excludes deleted records. No database migration is required.
+
+The browser prefetches only the newest message page for each selected conversation. Scrolling up prepends older pages. Sidebar search also checks message text already in memory.
 
 Missing, deleted, and other users' chats return 404 on individual requests.
 

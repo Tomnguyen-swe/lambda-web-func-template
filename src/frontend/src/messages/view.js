@@ -1,3 +1,4 @@
+import { pageButton } from '../lib/pagination.js';
 import { chatTitle } from '../chats/title.js';
 import { translateMeows } from '../lib/translate.js';
 import { attempt } from '../lib/https.js';
@@ -6,6 +7,7 @@ const get = id => document.getElementById(id);
 const nearBottom = thread => thread.scrollHeight - thread.scrollTop - thread.clientHeight < 48;
 
 export class MessageView {
+  #more;
   #prompt = get('prompt');
   #thread = get('thread');
 
@@ -67,7 +69,7 @@ export class MessageView {
     get('title').textContent = chatTitle(chat);
   }
 
-  renderMessage({ role, message: text }) {
+  renderMessage({ role, message: text }, target = this.#thread) {
     const article = document.createElement('article');
     article.className = role;
     article.setAttribute('aria-label', role === 'user' ? 'You' : 'CatGPT');
@@ -108,7 +110,7 @@ export class MessageView {
     } else {
       article.append(message);
     }
-    this.#thread.append(article);
+    target.append(article);
     return message;
   }
 
@@ -171,12 +173,30 @@ export class MessageView {
     get('send').disabled = this.#prompt.readOnly || !this.#prompt.value.trim();
   }
 
-  renderMessages(chat, messages) {
+  #renderOlderButton(loadOlder) {
+    this.#more?.disconnect();
+    this.#more?.button.remove();
+    this.#more = loadOlder && pageButton(this.#thread, 'Load older messages', loadOlder);
+    if (this.#more) this.#thread.prepend(this.#more.button);
+  }
+
+  prependMessages(messages, loadOlder) {
+    const anchor = this.#thread.querySelector('article');
+    const top = anchor.getBoundingClientRect().top;
+    const fragment = document.createDocumentFragment();
+    messages.forEach(message => this.renderMessage(message, fragment));
+    this.#thread.prepend(fragment);
+    this.#renderOlderButton(loadOlder);
+    this.#thread.scrollTop += anchor.getBoundingClientRect().top - top;
+  }
+
+  renderMessages(chat, messages, loadOlder) {
     get('scroll-latest').hidden = true;
     document.body.classList.toggle('active', messages.length > 0);
     this.renderChatTitle(chat);
     this.#thread.replaceChildren();
     messages.forEach(message => this.renderMessage(message));
+    this.#renderOlderButton(loadOlder);
     this.#prompt.value = '';
     this.#renderSendButton();
     this.#thread.scrollTop = this.#thread.scrollHeight;
