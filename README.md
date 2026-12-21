@@ -32,7 +32,7 @@ CatGPT is a chat app where every reply is a meow. I built it to learn how to del
 <details open>
 <summary>Expand or collapse the diagram</summary>
 
-<a href="docs/architecture.dot.png?raw=true"><img src="docs/architecture.dot.png" width="100%" alt="CatGPT architecture showing CloudFront, Cognito, the web Lambda, SQS reply processing, Redis streaming, nightly EventBridge cleanup in D1, and CloudWatch alerts through SNS"></a>
+<a href="docs/architecture.dot.png?raw=true"><img src="docs/architecture.svg" width="100%" height="800" alt="CatGPT architecture showing CloudFront, Cognito, the web Lambda, SQS reply processing, Redis streaming, nightly EventBridge cleanup in D1, and CloudWatch alerts through SNS"></a>
 
 </details>
 
