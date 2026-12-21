@@ -33,8 +33,8 @@ function createView() {
     bindMessageEvents(events) { this.events = events; },
     getSearchText() { return this.query; },
     renderPrompt(text) { this.prompt = text; },
-    renderChats(chats, selected, select, remove) {
-      Object.assign(this, { chats, selected, select, remove });
+    renderChats(chats, selected, select, remove, rename) {
+      Object.assign(this, { chats, selected, select, remove, rename });
     },
     renderChatTitle(chat) { this.title = chat?.name; },
     renderError(text) { this.failure = text; },
@@ -72,6 +72,7 @@ async function setup(t, respond) {
   await chats.initializeChats({
     navigate: chat => routes.push(chat?.id ?? null),
     run,
+    onRename: chat => thread.renderChatTitle(chat),
     onSelect: chat => messages.openMessages(chat),
     threads: model,
   });
@@ -555,4 +556,66 @@ test('delete dialog only deletes the confirmed chat and resets on Escape', async
   assert.equal(title.textContent, 'New chat');
   dialog.onclose();
   assert.equal(remove.mock.callCount(), 1);
+});
+
+test('mobile sidebar opens without focusing search and accepts horizontal swipes only', async t => {
+  const { ChatView } = await import('../src/frontend/src/chats/view.js');
+  mockBrowser(t);
+  const mobile = { matches: true };
+  globalThis.matchMedia = () => mobile;
+  t.after(() => delete globalThis.matchMedia);
+  const elements = new Map();
+  document.getElementById = id => {
+    if (!elements.has(id)) elements.set(id, { querySelector: () => null, setAttribute() {} });
+    return elements.get(id);
+  };
+  const get = document.getElementById;
+  document.querySelector = () => get('main');
+  document.closest = () => null;
+  const classes = new Set();
+  document.body = { classList: {
+    toggle: (key, on) => on ? classes.add(key) : classes.delete(key),
+    contains: key => classes.has(key),
+  } };
+  const focus = get('search').focus = t.mock.fn();
+  new ChatView().bindChatEvents({});
+  function swipe(dx, dy = 0) {
+    const start = { clientX: 120, clientY: 100 };
+    const end = { clientX: 120 + dx, clientY: 100 + dy };
+    document.dispatchEvent(Object.assign(new Event('touchstart'), { touches: [start] }));
+    document.dispatchEvent(Object.assign(new Event('touchend'), { changedTouches: [end] }));
+  }
+  get('expand').onclick();
+  assert.equal(get('sidebar').inert, false);
+  swipe(-90);
+  assert.equal(get('sidebar').inert, true);
+  swipe(15);
+  swipe(70, 100);
+  assert.equal(get('sidebar').inert, true);
+  swipe(90, 5);
+  assert.equal(get('sidebar').inert, false);
+  assert.equal(focus.mock.callCount(), 0);
+  mobile.matches = false;
+  mobile.onchange();
+  swipe(-90);
+  assert.equal(classes.has('closed'), false);
+  get('open-search').onclick();
+  assert.equal(focus.mock.callCount(), 1);
+});
+
+test('renaming updates the active title and search without reloading messages', async t => {
+  const { chats, thread, sidebar, calls } = await setup(t, (method, url, body) =>
+    body.name === 'Rejected' ? new Response(null, { status: 502 }) : Response.json({ id: 'chat', ...body }));
+  const chat = await chats.getOrCreateChat('Hello');
+  const before = calls.length;
+  await sidebar.rename(chat, 'Cat notes');
+  assert.deepEqual(calls.slice(before), [['PUT', '/api/v1/chats/chat', { name: 'Cat notes' }]]);
+  assert.equal(thread.title, 'Cat notes');
+  sidebar.query = 'notes';
+  sidebar.events.search();
+  assert.deepEqual(sidebar.chats, [chat]);
+  await sidebar.rename(chat, 'Rejected');
+  assert.ok(sidebar.failure);
+  assert.equal(chat.name, 'Cat notes');
+  assert.equal(thread.title, 'Cat notes');
 });

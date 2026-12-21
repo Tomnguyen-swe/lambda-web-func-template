@@ -34,6 +34,11 @@ app.use("/api/v1", (_req, res, next) => {
   next();
 });
 app.use(legal);
+// Phones can fetch home-screen icons without session cookies.
+app.get(
+  ["/site.webmanifest", "/icon-180.png", "/icon-192.png", "/icon-512.png"],
+  express.static("src/frontend"),
+);
 app.use(auth);
 app.use("/api/v1", api);
 app.get(chatPath, (_req, res) => {

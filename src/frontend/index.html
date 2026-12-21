@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CatGPT</title>
   <link rel="icon" href="/tabby.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png">
+  <link rel="manifest" href="/site.webmanifest">
   <meta name="color-scheme" content="light dark">
   <script>document.documentElement.classList.toggle('dark', matchMedia('(prefers-color-scheme: dark)').matches);</script>
   <link rel="stylesheet" href="/app.css">
@@ -29,7 +31,10 @@
     </label>
     <h2>Chats</h2>
     <nav id="history" aria-label="Conversations"></nav>
-    <div class="note">Chats are saved to your account.</div>
+    <div id="chat-actions" popover>
+      <button id="rename-action" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#write"/></svg>Rename</button>
+      <button id="delete-action" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>Delete</button>
+    </div>
     <footer>
       <button id="avatar" title="Account menu" popovertarget="account" aria-label="Account menu"><img src="/avatar.svg" referrerpolicy="no-referrer" width="34" height="34" alt=""><span id="display-name" dir="auto">Profile</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button>
       <div id="account" popover>
@@ -40,6 +45,16 @@
       </div>
     </footer>
   </aside>
+  <dialog id="rename-chat" aria-labelledby="rename-heading">
+    <form method="dialog">
+      <h2 id="rename-heading">Rename chat</h2>
+      <input id="rename-name" aria-label="Chat name" required pattern=".*\S.*" autofocus>
+      <div>
+        <button type="button" id="rename-cancel">Cancel</button>
+        <button value="save">Save</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="delete-chat" aria-labelledby="delete-heading" aria-describedby="delete-description">
     <form method="dialog">
       <h2 id="delete-heading">Delete chat?</h2>
@@ -75,7 +90,6 @@
         <button data-example="ideas"><svg viewBox="0 0 24 24"><path d="M9 17c0-3-4-4-4-8a7 7 0 0 1 14 0c0 4-4 5-4 8zM10 21h4"/></svg>Name a kitten</button>
         <button data-example="code"><svg viewBox="0 0 24 24"><path d="m7 6-6 6 6 6m10-12 6 6-6 6M14 4l-4 16"/></svg>Code a cat</button>
       </div>
-      <p class="hint">Messages are saved. AI replies are not connected yet.</p>
     </section>
   </main>
 </body>

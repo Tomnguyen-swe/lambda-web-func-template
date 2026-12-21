@@ -38,6 +38,22 @@ chats.post("/", json(), async (req, res) => {
   res.status(201).json(rows[0]);
 });
 
+chats.put("/:id", json(), async (req, res) => {
+  const name = req.body?.name;
+  if (typeof name !== "string" || !name.trim()) {
+    return void res.status(400).json({ error: "Chat name must be a nonblank string" });
+  }
+  const [rows, error] = await query(
+    `UPDATE chats SET name = ?, date_updated = CURRENT_TIMESTAMP
+     WHERE id = ? AND user_id = ? AND date_deleted IS NULL
+     RETURNING id, name, user_id, date_created, date_updated`,
+    [name.trim(), req.params.id, res.locals.userId],
+  );
+  if (error) return void res.sendStatus(502);
+  if (!rows.length) return void res.sendStatus(404);
+  res.json(rows[0]);
+});
+
 chats.delete("/:id", async (req, res) => {
   const [rows, error] = await query(
     `UPDATE chats SET date_deleted = CURRENT_TIMESTAMP

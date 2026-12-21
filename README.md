@@ -42,6 +42,7 @@ All chat operations use the signed-in user's Cognito ID.
 | GET | `/api/v1/chats/:id` | One active chat |
 | POST | `/api/v1/messages` | Send `{"chat_id":"<id>","message":"Hello"}`. The API always assigns `user` (201). |
 | POST | `/api/v1/chats` | Send an empty request or `{}` to create a chat (201). The name defaults to `NULL`. |
+| PUT | `/api/v1/chats/:id` | Rename an active chat with `{"name":"New title"}` |
 | DELETE | `/api/v1/chats/:id` | Soft-delete the chat (204) |
 
 Both lists return all matching active records in a single JSON array.

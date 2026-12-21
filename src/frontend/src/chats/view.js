@@ -2,6 +2,8 @@ import { createChatPrefetcher } from './prefetch.js';
 
 const get = id => document.getElementById(id);
 
+const chatDialogOpen = () => get('delete-chat').open || get('rename-chat').open;
+
 export class ChatView {
   #prefetcher;
   #mobile = matchMedia('(max-width:760px)');
@@ -23,15 +25,44 @@ export class ChatView {
     document.querySelector('main').inert = this.#mobile.matches && open;
   }
 
+  #bindSidebarSwipes() {
+    let start;
+    document.addEventListener('touchstart', event => {
+      start = null;
+      if (!this.#mobile.matches || event.touches.length !== 1 || chatDialogOpen() ||
+          event.target.closest('input, textarea, [contenteditable], [popover]')) return;
+      start = event.touches[0];
+    }, { passive: true });
+
+    document.addEventListener('touchcancel', () => { start = null; });
+    document.addEventListener('touchend', event => {
+      const origin = start;
+      start = null;
+      if (!origin || !this.#mobile.matches || chatDialogOpen()) return;
+      const end = event.changedTouches[0];
+      const dx = end.clientX - origin.clientX;
+      const dy = end.clientY - origin.clientY;
+      // Leave short gestures and vertical scrolling alone.
+      if (Math.abs(dx) < 60 || Math.abs(dx) < 2 * Math.abs(dy)) return;
+      const open = dx > 0;
+      if (open === document.body.classList.contains('closed')) this.renderSidebar(open);
+    }, { passive: true });
+  }
+
   bindChatEvents({ select, search, prefetch, stopPrefetch }) {
     this.#prefetcher = createChatPrefetcher(prefetch, stopPrefetch);
     this.renderSidebar(!this.#mobile.matches, false);
     this.#mobile.onchange = () => this.renderSidebar(!this.#mobile.matches, false);
-    get('expand').onclick = get('open-search').onclick = () => { this.renderSidebar(true); get('search').focus({ preventScroll: true }); };
+    this.#bindSidebarSwipes();
+    get('history').onscroll = () => get('chat-actions').hidePopover();
+    get('expand').onclick = get('open-search').onclick = () => {
+      this.renderSidebar(true);
+      if (!this.#mobile.matches) get('search').focus({ preventScroll: true });
+    };
     get('collapse').onclick = () => this.renderSidebar(document.body.classList.contains('closed'));
     get('shade').onclick = () => this.renderSidebar(false);
     document.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && this.#mobile.matches && !get('delete-chat').open && !this.getOpenPopover()) this.renderSidebar(false);
+      if (event.key === 'Escape' && this.#mobile.matches && !chatDialogOpen() && !this.getOpenPopover()) this.renderSidebar(false);
     });
 
     get('new').onclick = get('compose').onclick = () => select(null);
@@ -63,7 +94,23 @@ export class ChatView {
     dialog.showModal();
   }
 
-  renderChats(chats, current, select, deleteChat) {
+  renderRenameDialog(chat, renameChat) {
+    const dialog = get('rename-chat');
+    const input = get('rename-name');
+    input.value = chat.name ?? '';
+    dialog.returnValue = 'cancel';
+    get('rename-cancel').onclick = () => dialog.close('cancel');
+    dialog.onclose = () => {
+      const name = input.value.trim();
+      if (dialog.returnValue === 'save' && name && name !== chat.name) renameChat(chat, name);
+    };
+    dialog.showModal();
+    input.select();
+  }
+
+  renderChats(chats, current, select, deleteChat, renameChat) {
+    const menu = get('chat-actions');
+    menu.hidePopover();
     this.#prefetcher.setChats(chats, current);
     const query = this.getSearchText();
     const list = get('history');
@@ -79,13 +126,27 @@ export class ChatView {
         if (event.pointerType === 'mouse' && chat !== current) this.#prefetcher.hover(chat.id);
       };
       link.onpointerleave = () => this.#prefetcher.cancelHover();
-      const remove = document.createElement('button');
-      remove.className = 'remove';
-      remove.textContent = '×';
-      remove.setAttribute('aria-label', 'Delete ' + link.title);
-      remove.setAttribute('aria-haspopup', 'dialog');
-      remove.onclick = () => this.renderDeleteDialog(chat, deleteChat);
-      item.append(link, remove);
+      const more = document.createElement('button');
+      more.className = 'chat-options';
+      more.textContent = '•••';
+      more.setAttribute('aria-label', 'More options for ' + link.title);
+      more.popoverTargetElement = menu;
+      more.onclick = () => {
+        const rect = more.getBoundingClientRect();
+        menu.style.left = Math.max(8, rect.right - 156) + 'px';
+        const above = rect.bottom + 112 > window.innerHeight;
+        menu.style.top = above ? 'auto' : rect.bottom + 'px';
+        menu.style.bottom = above ? window.innerHeight - rect.top + 'px' : 'auto';
+        get('rename-action').onclick = () => {
+          menu.hidePopover();
+          this.renderRenameDialog(chat, renameChat);
+        };
+        get('delete-action').onclick = () => {
+          menu.hidePopover();
+          this.renderDeleteDialog(chat, deleteChat);
+        };
+      };
+      item.append(link, more);
       list.append(item);
     }
     if (!list.childElementCount) {

@@ -19,23 +19,28 @@ aside { --panel-width:264px; width:var(--panel-width); flex:none; display:flex; 
 .search { border-radius:var(--form-radius); color:var(--muted) }
 input { min-width:0; width:100%; outline:0!important }
 input::placeholder { color:var(--muted) }
-h2,.note,.hint { color:var(--muted); font-size:12px }
+h2 { color:var(--muted); font-size:12px }
 h2 { margin:26px 12px 8px; font-weight:600 }
 nav { overflow:auto; flex:1 }
-nav p,.note { padding:8px 12px; color:var(--muted) }
-.note { border-top:1px solid var(--line); padding-top:12px }
+nav p { padding:8px 12px; color:var(--muted) }
 .item { position:relative }
 .item button:first-child { width:100%; display:block; text-align:left; padding:10px 38px 10px 12px }
 .item button:first-child,header strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.remove { position:absolute; top:4px; right:4px; width:30px; height:30px; font-size:18px; color:var(--muted) }
+.chat-options { position:absolute; inset:0 0 0 auto; width:38px; letter-spacing:1px; color:var(--muted) }
+#chat-actions { inset:auto; margin:0; width:156px; padding:5px; border-radius:14px; border:1px solid var(--line); background:var(--paper); color:var(--ink); box-shadow:0 6px 24px #0002 }
+#chat-actions button { width:100%; justify-content:flex-start; min-height:44px }
+#delete-action { color:#b5322d }
+.dark #delete-action { color:#ff928b }
 #request-error:not(:empty) { position:fixed; z-index:4; top:12px; left:50%; transform:translateX(-50%); background:var(--paper); border:1px solid var(--accent); color:var(--accent); border-radius:var(--form-radius); padding:10px 16px; pointer-events:none }
-.remove:hover { color:#d54b42 }
-#delete-chat { width:min(400px,calc(100% - 32px)); padding:24px; border:1px solid var(--line); border-radius:18px; color:var(--ink); background:var(--paper); box-shadow:0 16px 48px #0003 }
-#delete-chat::backdrop { background:#16100e70 }
-#delete-heading { margin:0; font-size:21px; color:inherit }
+dialog { width:min(400px,calc(100% - 32px)); padding:24px; border:1px solid var(--line); border-radius:18px; color:var(--ink); background:var(--paper); box-shadow:0 16px 48px #0003 }
+dialog::backdrop { background:#16100e70 }
+dialog h2 { margin:0; font-size:21px; color:inherit }
+#rename-name { width:100%; margin:16px 0 24px; padding:12px; font-size:16px; border:1px solid var(--muted); border-radius:10px }
+#rename-name:focus { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) }
+#rename-chat [value="save"] { background:var(--ink); color:var(--bg) }
 #delete-description { margin:10px 0 24px; overflow-wrap:anywhere; max-height:35dvh; overflow:auto }
-#delete-chat form div { display:flex; justify-content:flex-end; gap:10px }
-#delete-chat button { padding:10px 16px; min-height:44px; font-weight:600; border:1px solid var(--line) }
+dialog form div { display:flex; justify-content:flex-end; gap:10px }
+dialog button { padding:10px 16px; min-height:44px; font-weight:600; border:1px solid var(--line) }
 #delete-chat [value="delete"] { background:#b5322d; border-color:transparent; color:white }
 #delete-chat [value="delete"]:hover { background:#962923 }
 main { flex:1; min-width:0; display:flex; flex-direction:column; overflow:auto }
@@ -55,7 +60,7 @@ footer { padding-bottom:10px }
 #account { position:fixed; inset:auto auto 68px 12px; margin:0; padding:5px; width:238px; border-radius:var(--form-radius); color:var(--ink); background:var(--bg); border:1px solid var(--line); box-shadow:0 6px 28px #0002 }
 #dock,article { width:min(760px,calc(100% - 36px)); margin-inline:auto }
 #dock { margin-block:auto; padding-bottom:9vh; flex:none }
-.active #dock { position:relative; margin-block:0; padding:12px 0 0 }
+.active #dock { position:relative; margin-block:0; padding:12px 0 max(12px,env(safe-area-inset-bottom)) }
 #scroll-latest { position:absolute; bottom:calc(100% + 6px); left:50%; translate:-50% 0; width:36px; height:36px; padding:0; border:1px solid var(--line); border-radius:50%; background:var(--paper); box-shadow:0 2px 8px #0002 }
 #scroll-latest:hover { background:var(--hover) }
 #scroll-latest[hidden],body:not(.active) #scroll-latest { display:none }
@@ -74,7 +79,6 @@ h1 { font-size:clamp(26px,3vw,36px); letter-spacing:-1.4px; font-weight:550; mar
 #suggestions { justify-content:center; flex-wrap:wrap; margin-top:22px }
 #suggestions button { padding:9px 14px; border:1px solid var(--line); font-size:13px; gap:8px }
 #suggestions svg { color:var(--accent); width:16px }
-.hint { text-align:center; margin:14px 0 }
 #thread { flex:1; overflow:auto; padding-block:32px 24px; min-height:100px }
 article { margin-bottom:24px; font-size:16px; line-height:1.65; overflow-wrap:anywhere }
 article p { margin:0; white-space:pre-wrap }
@@ -102,7 +106,6 @@ article p { margin:0; white-space:pre-wrap }
   header { padding:0 12px }
   #dock { padding-bottom:4vh }
   #suggestions { gap:6px }
-  .hint { font-size:11px }
 }
 
 @media(width > 760px) {
@@ -111,7 +114,7 @@ article p { margin:0; white-space:pre-wrap }
   .closed aside { width:69px }
   .closed .brand { padding:0 }
   .closed .brand img,.closed .brand span,.closed #new span,.closed .search,
-  .closed aside h2,.closed #history,.closed .note,.closed #display-name,.closed #avatar svg { display:none }
+  .closed aside h2,.closed #history,.closed #display-name,.closed #avatar svg { display:none }
   .closed #collapse,.closed #new,.closed #open-search,.closed #avatar {
     display:flex; align-items:center; justify-content:center; width:44px; height:44px; padding:0
   }

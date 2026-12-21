@@ -59,6 +59,7 @@ chats.initializeChats({
   initialId: chatId(),
   navigate,
   run,
+  onRename: chat => threadView.renderChatTitle(chat),
   onSelect: (chat) => messages.openMessages(chat),
   threads,
 });

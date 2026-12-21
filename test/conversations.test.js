@@ -238,12 +238,22 @@ test("chat routes enforce ownership and soft deletion against the SQLite schema"
   assert.deepEqual(sql.prepare("SELECT * FROM vw_messages").all(), []);
 });
 
-test("chat rename requests are unsupported", async t => {
+test("rename only updates active chats owned by the caller", async t => {
   setupDatabase(t);
   const { body: chat } = await request("POST", "/chats");
   const path = "/chats/" + chat.id;
-  assert.equal((await request("PUT", path, { name: "Changed" })).status, 404);
+  for (const name of [null, 123, "  "]) {
+    assert.equal((await request("PUT", path, { name })).status, 400);
+  }
+  assert.equal((await request("PUT", path, { name: "Changed" }, "bob")).status, 404);
   assert.deepEqual((await request("GET", path)).body, chat);
+  const renamed = await request("PUT", path, { name: "  Cat's notes  " });
+  assert.equal(renamed.status, 200);
+  assert.equal(renamed.body.name, "Cat's notes");
+  assert.ok(renamed.body.date_updated);
+  assert.deepEqual((await request("GET", path)).body, renamed.body);
+  await request("DELETE", path);
+  assert.equal((await request("PUT", path, { name: "Changed" })).status, 404);
 });
 
 test("creation accepts omitted and null names, rejecting invalid names", async t => {

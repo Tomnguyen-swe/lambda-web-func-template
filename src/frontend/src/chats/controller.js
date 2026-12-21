@@ -4,8 +4,9 @@ export class ChatController {
     this.view = view;
   }
 
-  async initializeChats({ onSelect, threads, run, navigate, initialId }) {
+  async initializeChats({ onSelect, onRename, threads, run, navigate, initialId }) {
     this.navigate = navigate;
+    this.onRename = onRename;
     this.onSelect = onSelect;
     this.threads = threads;
     this.run = run;
@@ -32,7 +33,7 @@ export class ChatController {
   renderChats = () => {
     const chats = this.model.filterChats(this.view.getSearchText(),
       (chat, term) => this.threads.matchesMessage(chat, term));
-    this.view.renderChats(chats, this.model.current, this.selectChat, this.deleteChat);
+    this.view.renderChats(chats, this.model.current, this.selectChat, this.deleteChat, this.renameChat);
   };
 
   async getOrCreateChat(name) {
@@ -70,6 +71,12 @@ export class ChatController {
   }
 
   selectChat = chat => this.run(() => this.openChat(chat));
+
+  renameChat = (chat, name) => this.run(async () => {
+    if (await this.model.renameChat(chat, name)) return this.view.renderError('Could not rename this chat.');
+    if (chat === this.model.current) this.onRename(chat);
+    this.renderChats();
+  });
 
   deleteChat = chat => this.run(async () => {
     if (await this.model.deleteChat(chat)) return this.view.renderError('Could not delete this chat.');

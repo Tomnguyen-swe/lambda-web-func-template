@@ -21,6 +21,10 @@ connect:
     - aws_lambda_function.link_google: Pre-signup
   aws_lambda_function.link_google:
     - aws_cognito_user_pool.login: Look up and link
+  aws_cloudwatch_event_rule.midnight_utc:
+    - aws_lambda_function.messages_cleanup: Daily at 00:00 UTC
+  aws_lambda_function.messages_cleanup:
+    - tv_aws_database.cloudflare_d1: Copy deletion timestamps
 flows:
   chat:
     description: Chat request and streamed reply
@@ -33,6 +37,6 @@ flows:
   monitoring:
     description: Monitoring and alerts
     steps:
-      - {resource: aws_cloudwatch.catgpt_metrics, detail: Extract duration and failure counts from logs}
+      - {resource: aws_cloudwatch.catgpt_metrics, detail: Track durations and counts from logs}
       - {resource: aws_cloudwatch_metric_alarm.errors, detail: Evaluate native web 5xx and Lambda errors separately}
       - {resource: aws_sns_topic.alerts, detail: Email the confirmed subscriber on alarm}

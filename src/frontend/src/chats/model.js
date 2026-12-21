@@ -2,8 +2,8 @@ import { https } from '../lib/https.js';
 
 const url = '/api/v1/chats';
 const path = chat => url + '/' + encodeURIComponent(chat.id);
-const createOptions = name => ({
-  method: 'POST',
+const nameOptions = (method, name) => ({
+  method,
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ name }),
 });
@@ -30,7 +30,7 @@ export class ChatModel {
 
   async getOrCreateChat(name) {
     if (this.current) return [this.current, null];
-    const [chat, error] = await https(url, createOptions(name));
+    const [chat, error] = await https(url, nameOptions('POST', name));
     if (!error) {
       this.#chats.unshift(chat);
       this.current = chat;
@@ -40,6 +40,12 @@ export class ChatModel {
 
   async getChat(chat) {
     const [row, error] = await https(path(chat));
+    if (!error) Object.assign(chat, row);
+    return error;
+  }
+
+  async renameChat(chat, name) {
+    const [row, error] = await https(path(chat), nameOptions('PUT', name));
     if (!error) Object.assign(chat, row);
     return error;
   }

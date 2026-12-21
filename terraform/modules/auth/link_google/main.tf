@@ -33,7 +33,7 @@ resource "aws_lambda_function" "link" {
   handler          = "link-google.handler"
   filename         = var.package_path
   source_code_hash = filebase64sha256(var.package_path)
-  timeout          = 5
+  timeout          = 10
 }
 
 resource "aws_iam_role_policy" "link" {
