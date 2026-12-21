@@ -11,6 +11,7 @@ CatGPT is a chat app where every reply is a meow. I built it to learn how to del
 - Stream replies as they arrive and let users recover them if the connection drops.
 - Make failed jobs visible and safe to retry without creating duplicate replies.
 - Keep chat deletion fast even when a conversation has thousands of messages.
+- Make CatGPT fast to open and quick to switch between chats. Prefetch likely conversations and deliver static assets through CloudFront. Explore edge caching and server-side rendering to speed up the first page load.
 
 ## 🧰 Key skills used
 
@@ -27,12 +28,12 @@ CatGPT is a chat app where every reply is a meow. I built it to learn how to del
 
 [Open the full-size TerraVision diagram](docs/architecture.dot.png?raw=true) to zoom and scroll. Steps 1–5 follow a chat request and steps 6–8 show how errors reach my inbox.
 
-**Nightly cleanup (steps 9–11)** runs at midnight UTC. EventBridge invokes the [Messages Cleanup Lambda](triggers/messages-cleanup.mjs) at **step 10**, between the Google linking Lambda and the dead-letter queue. It copies deletion timestamps from chats to messages in Cloudflare D1.
+**Nightly cleanup (steps 9–11)** runs at midnight UTC. EventBridge invokes the [Messages Cleanup Lambda](triggers/messages-cleanup.mjs) at **step 10**, in the upper right above Cloudflare D1. It copies deletion timestamps from chats to messages in Cloudflare D1.
 
 <details open>
 <summary>Expand or collapse the diagram</summary>
 
-<a href="docs/architecture.dot.png?raw=true"><img src="docs/architecture.svg" width="100%" height="800" alt="CatGPT architecture showing CloudFront, Cognito, the web Lambda, SQS reply processing, Redis streaming, nightly EventBridge cleanup in D1, and CloudWatch alerts through SNS"></a>
+<a href="docs/architecture.dot.png?raw=true"><img src="docs/architecture.svg" width="100%" alt="CatGPT architecture showing CloudFront, Cognito, the web Lambda, SQS reply processing, Redis streaming, nightly EventBridge cleanup in D1, and CloudWatch alerts through SNS"></a>
 
 </details>
 
@@ -59,6 +60,12 @@ At midnight UTC, EventBridge invokes a Lambda that copies each deleted chat’s 
 ### Knowing when a scheduled job fails
 
 For a job that runs once a day, waiting for several failures could leave me unaware of a problem for days. I configured CloudWatch to alert through SNS on a single cleanup execution error. I also track how many messages the worker marks on each successful run. A count of zero tells me it ran and found nothing to do. A missing run is a separate problem that the error alarm can't detect.
+
+### Making CatGPT feel fast
+
+I started with the delay I noticed when switching chats. The browser uses idle time to prefetch up to three recent conversations and gives priority to a chat I hover over. That also gives phone users a head start without requiring a mouse. For the next minute, opening a prefetched chat can show its messages straight from memory.
+
+The first visit is a different challenge. CloudFront already serves the app, but edge caching is disabled. I want to cache public assets like the logo and app icons close to users while keeping private chat responses out of shared caches. I also want to test whether server-side rendering gets the first conversation on screen sooner. Both ideas are still on the roadmap.
 
 ## ✨ Final thoughts
 

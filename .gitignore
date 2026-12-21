@@ -11,3 +11,5 @@ prod.tmp.zip
 
 # Accidental Vim write target
 :w
+
+.DS_Store
