@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ErrorRequestHandler, RequestHandler, Response } from "express";
+import type { Request, Response } from "express";
 
 type Operation = "D1Query" | "SqsSend" | "RedisSubscribe" | "ReplyStream" |
   "CognitoCallback" | "VerifyToken" | "CognitoProfile" | "Express";
@@ -27,7 +27,7 @@ export function databaseFailure(res: Response, error: unknown) {
   res.sendStatus(502);
 }
 
-export const requestLog: RequestHandler = (req, res, next) => {
+export function startRequestLog(req: Request, res: Response) {
   const requestId = randomUUID();
   const start = performance.now();
   res.set("X-Request-ID", requestId);
@@ -50,13 +50,12 @@ export const requestLog: RequestHandler = (req, res, next) => {
     };
     console.error(JSON.stringify(event));
   });
-  next();
-};
+}
 
-export const handleError: ErrorRequestHandler = (error, _req, res, _next) => {
-  const status = error?.status;
-  const clientError = Number.isInteger(status) && status >= 400 && status < 500;
+export function sendError(res: Response, error: unknown) {
+  const status = (error as { status?: number } | null)?.status;
+  const clientError = typeof status === "number" && Number.isInteger(status) && status >= 400 && status < 500;
   if (!clientError) recordFailure(res, "Express", error);
   if (res.headersSent) return void res.destroy();
   res.status(clientError ? status : 500).send(clientError ? "Invalid request" : "Internal Server Error");
-};
+}

@@ -22,18 +22,18 @@ const { chats } = await import("../src/middleware/chats.ts");
 const { redis } = await import("../src/lib/redis.ts");
 const { messages } = await import("../src/middleware/messages.ts");
 
-const { requestLog, handleError } = await import("../src/middleware/request-log.ts");
+const { startRequestLog, sendError } = await import("../src/lib/request-log.ts");
 const app = express();
-app.use(requestLog);
-app.get("/api/v1/fault", async () => { throw new TypeError("private"); });
 app.use((req, res, next) => {
+  startRequestLog(req, res);
   res.locals.userId = req.testUser;
   next();
 });
+app.get("/api/v1/fault", async () => { throw new TypeError("private"); });
 app.use("/api/v1/chats", chats);
 app.use("/api/v1/messages", messages);
 app.use((_req, res) => res.sendStatus(404));
-app.use(handleError);
+app.use((error, _req, res, _next) => sendError(res, error));
 
 function captureErrors(t) {
   const logs = [];

@@ -1,4 +1,4 @@
-import { recordFailure } from "./request-log.ts";
+import { recordFailure } from "../lib/request-log.ts";
 import { https, HttpError } from "../lib/https.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { Router, type Request } from "express";

@@ -1,4 +1,4 @@
-import { databaseFailure, recordFailure } from "./request-log.ts";
+import { databaseFailure, recordFailure } from "../lib/request-log.ts";
 import { randomUUID } from "node:crypto";
 import { json, Router } from "express";
 import { query } from "../lib/cloudflare.ts";
