@@ -36,8 +36,6 @@ const pages = {
   },
 };
 
-// Only these two static documents and their shared logo are public.
-legal.get("/tabby.svg", (_req, res) => res.sendFile("tabby.svg", { root: "src/frontend" }));
 for (const [path, page] of Object.entries(pages)) {
   legal.get("/" + path, (_req, res) => {
     res.type("html").send(`<!doctype html>
