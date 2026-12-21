@@ -23,30 +23,38 @@ const [host, port] = process.env.AWS_LAMBDA_HTTP_ENDPOINT?.split(":") ?? [
 
 const api: Router = express.Router();
 
+// Group chat and message routes under /api/v1.
 api.use("/chats", chats);
 api.use("/messages", messages);
 
+// Check that the authenticated API can respond without calling D1 or Redis.
 api.get("/health", (_request: Request, response: Response<HealthResponse>) => {
   response.json({ status: "ok" });
 });
 
+// Assign a request ID before any route can send a response.
 app.use((req, res, next) => {
   startRequestLog(req, res);
   next();
 });
+// Time the full API request, including streamed replies and early disconnects.
 app.use("/api/v1", (_req, res, next) => {
   const finish = startTimer("ApiRequest");
   res.once("close", () => finish(!res.writableFinished || res.statusCode >= 500));
   next();
 });
+// Serve policy pages and public icons before checking the session.
 app.use(legal);
 app.use(express.static("src/public", { index: false }));
+// Handle sign-in and verify the session for the remaining routes.
 app.use(auth);
 app.use("/api/v1", api);
+// Serve the app for direct chat links so the browser can load the conversation.
 app.get(chatPath, (_req, res) => {
   res.sendFile("index.html", { root: "src/frontend" });
 });
 app.use(express.static("src/frontend"));
+// Catch unhandled errors after all routes have had a chance to respond.
 app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
   sendError(res, error);
 });

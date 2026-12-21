@@ -32,7 +32,7 @@ Both list endpoints return `{"data": [...], "next_cursor": "…"}` with up to 20
 
 The Base64URL cursor contains the last creation timestamp and a tie-breaker (chat ID or message rowid). Every request checks ownership and excludes deleted records. No database migration is required.
 
-The browser prefetches only the newest message page for each selected conversation. Scrolling up prepends older pages. Sidebar search also checks message text already in memory.
+Express reads every requested page directly from D1. The browser prefetches only the newest message page for each selected conversation. Scrolling up prepends older pages. Sidebar search also checks message text already in memory.
 
 Missing, deleted, and other users' chats return 404 on individual requests.
 

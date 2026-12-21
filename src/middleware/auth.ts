@@ -39,6 +39,7 @@ auth.use((req, res, next) => {
 // Start Cognito managed login without requiring a session. Keep state and the PKCE
 // verifier in a 10-minute cookie and send Cognito the verifier’s SHA-256 challenge.
 auth.get("/api/v1/auth/login", (req, res) => {
+  // Keep the requested chat ID so the user can return to it after sign-in.
   const chatId = typeof req.query.chat === "string" ? chatPath.exec("/c/" + req.query.chat)?.[1] : undefined;
   // Mark the retry in state so blocked cookies cannot cause a redirect loop.
   const state = (req.query.retry === "1" ? "retry-" : "") + randomBytes(32).toString("base64url");
@@ -57,6 +58,7 @@ auth.get("/api/v1/auth/login", (req, res) => {
 auth.get(callback, async (req, res) => {
   const login = cookie(req, attempt);
   const { state: returnedState, code, error: providerError } = req.query;
+  // Restart login once if the temporary cookie expired during sign-in.
   if (!login && providerError === undefined && typeof code === "string" && code &&
       typeof returnedState === "string" && returnedState && !returnedState.startsWith("retry-")) {
     return void res.redirect(303, "/api/v1/auth/login?retry=1");
@@ -67,6 +69,7 @@ auth.get(callback, async (req, res) => {
   }
   res.clearCookie(attempt, options);
   try {
+    // Exchange the code and verifier for tokens directly with Cognito.
     const [tokens, error] = await https<{ access_token?: string }>(domain + "/oauth2/token", {
       method: "POST", signal: AbortSignal.timeout(8000), redirect: "error",
       body: new URLSearchParams({
@@ -76,6 +79,7 @@ auth.get(callback, async (req, res) => {
     });
     if (error && !(error instanceof HttpError)) throw error;
     const token = tokens?.access_token;
+    // Verify the access token before creating a session.
     const user = await verifyAccessToken(token);
     if (!user) return void res.status(401).send('Login failed. <a href="/">Try again</a>');
     // Store the verified access token in an HTTP-only cookie that expires with the token.
@@ -126,6 +130,7 @@ auth.get("/api/v1/auth/me", async (req, res) => {
     headers: { Authorization: "Bearer " + cookie(req, session) },
     signal: AbortSignal.timeout(5000),
   });
+  // Only return profile details for the signed-in account.
   if (error || !profile || profile.sub !== res.locals.userId) {
     recordFailure(res, "CognitoProfile", error);
     return void res.sendStatus(502);

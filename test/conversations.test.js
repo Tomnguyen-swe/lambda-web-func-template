@@ -372,3 +372,16 @@ test("chat cursors survive a deleted boundary and search stays scoped to the own
   assert.deepEqual((await request("GET", path, undefined, "bob")).body.data, []);
   assert.equal((await request("GET", "/messages?chat_id=10&cursor=" + first.next_cursor)).status, 400);
 });
+
+test("each first-page read sees the latest saved messages in D1", async t => {
+  const sql = setupDatabase(t);
+  sql.exec("INSERT INTO chats(id,user_id) VALUES ('chat','alice')");
+  const insert = sql.prepare("INSERT INTO messages(id,chat_id,message) VALUES (?,'chat','meow')");
+  const path = "/messages?chat_id=chat";
+  insert.run("first");
+  assert.equal((await request("GET", path)).body.data[0].id, "first");
+  insert.run("second");
+  assert.equal((await request("GET", path)).body.data[0].id, "second");
+  assert.equal(cloudflare.d1.database.query.mock.callCount(), 2);
+  assert.deepEqual((await request("GET", path + "&user_id=alice", undefined, "bob")).body.data, []);
+});

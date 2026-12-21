@@ -25,6 +25,7 @@ export const db = (sql: string, params: string[] = []) =>
 
 // D1 returns one result per SQL statement inside the SDK's page.
 export function query(sql: string, params: string[]) {
+  // Time the query and return either rows or an error to the route.
   return attempt(() => measure("D1Query", async () => {
     const [result] = (await db(sql, params)).result;
     if (!result?.success || !Array.isArray(result.results)) {

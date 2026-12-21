@@ -20,7 +20,7 @@ CatGPT is a chat app where every reply is a meow. I built it to learn how to del
 | Infrastructure and delivery | Terraform modules, AWS IAM roles, versioned Amazon S3 deployment packages |
 | Web and identity | Cloudflare DNS, Amazon CloudFront, AWS WAF, ACM, Amazon Cognito, Google sign-in |
 | Background work | AWS Lambda, Amazon SQS, dead-letter queues, Amazon EventBridge |
-| Data and streaming | Cloudflare D1, SQLite, Upstash Redis Pub/Sub, streamed JSON |
+| Data and streaming | Cloudflare D1, SQLite, cursor-based pagination, Upstash Redis Pub/Sub, streamed JSON |
 | Monitoring | Amazon CloudWatch logs, custom metrics and alarms, Amazon SNS, AWS Budgets |
 | Application development | TypeScript, Node.js, Express, browser JavaScript, automated tests |
 
@@ -63,6 +63,12 @@ At midnight UTC, EventBridge invokes a Lambda that copies each deleted chat’s 
 
 For a job that runs once a day, waiting for several failures could leave me unaware of a problem for days. I configured CloudWatch to alert through SNS on a single cleanup execution error. I also track how many messages the worker marks on each successful run. A count of zero tells me it ran and found nothing to do. A missing run is a separate problem that the error alarm can't detect.
 
+### Cursor-based pagination
+
+I wanted to keep the first page small even as chat histories grew. The sidebar loads 20 chats at a time, and opening a conversation fetches the latest 30 messages. Scrolling up loads older messages while keeping the reader’s place.
+
+The tricky part was handling two messages created in the same second. A timestamp alone could skip one at a page boundary. I paired `date_created` with SQLite’s `rowid` for messages and with the existing UUIDv4 for chats. The [API](docs/operations.md#chat-api) returns that pair in `next_cursor`, so any Lambda instance can pick up where the previous request stopped, even if the last row has since been deleted.
+
 ### Making CatGPT feel fast
 
 I started with the delay I noticed when switching chats. The browser uses idle time to prefetch up to three recent conversations and gives priority to a chat I hover over. That also gives phone users a head start without requiring a mouse. For the next minute, opening a prefetched chat can show its messages straight from memory.
@@ -78,4 +84,4 @@ The feature I learned the most from was reopening a chat. It looks simple on scr
 - Alert if the midnight cleanup never runs.
 - Build a CloudWatch dashboard for reply latency, stream failures, queue depth and daily cleanup counts.
 - Add a GitHub Actions workflow to run tests and review Terraform plans before deployment.
-- Measure whether server-rendering the first chat page or caching recent messages in Redis improves load time over the current browser prefetching.
+- Measure how browser prefetching and server-side rendering affect initial load times.

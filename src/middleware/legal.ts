@@ -36,6 +36,7 @@ const pages = {
   },
 };
 
+// Register the public privacy and terms pages using the same HTML layout.
 for (const [path, page] of Object.entries(pages)) {
   legal.get("/" + path, (_req, res) => {
     res.type("html").send(`<!doctype html>
