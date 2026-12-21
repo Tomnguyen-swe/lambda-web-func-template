@@ -74,23 +74,19 @@ resource "aws_cognito_user_pool_client" "web" {
   prevent_user_existence_errors        = "ENABLED"
 }
 
-locals {
-  form_radius = 12
-}
-
 resource "aws_cognito_managed_login_branding" "web" {
   user_pool_id = aws_cognito_user_pool.app.id
   client_id    = aws_cognito_user_pool_client.web.id
 
   asset {
-    category   = "FORM_LOGO"
+    category   = "PAGE_HEADER_LOGO"
     color_mode = "LIGHT"
     extension  = "PNG"
     bytes      = filebase64("${path.module}/branding/catgpt.png")
   }
 
   asset {
-    category   = "FORM_LOGO"
+    category   = "PAGE_HEADER_LOGO"
     color_mode = "DARK"
     extension  = "PNG"
     bytes      = filebase64("${path.module}/branding/catgpt-dark.png")
@@ -103,53 +99,17 @@ resource "aws_cognito_managed_login_branding" "web" {
     bytes      = filebase64("${path.module}/branding/favicon.svg")
   }
 
-  # Cognito colors use eight hexadecimal digits (RGBA).
-  settings = jsonencode({
-    categories = {
-      auth = {
-        authMethodOrder = [[
-          { display = "BUTTON", type = "FEDERATED" },
-          { display = "INPUT", type = "USERNAME_PASSWORD" }
-        ]]
-      }
-      global = { colorSchemeMode = "DYNAMIC" }
+  dynamic "asset" {
+    for_each = local.login_backgrounds
+    content {
+      category   = "PAGE_BACKGROUND"
+      color_mode = asset.key == "lightMode" ? "LIGHT" : "DARK"
+      extension  = "SVG"
+      bytes      = asset.value
     }
-    componentClasses = {
-      buttons  = { borderRadius = local.form_radius }
-      dropDown = { borderRadius = local.form_radius }
-      input    = { borderRadius = local.form_radius }
-      link = {
-        lightMode = {
-          defaults = { textColor = "ae481eff" }
-          hover    = { textColor = "833311ff" }
-        }
-      }
-    }
-    components = {
-      alert   = { borderRadius = local.form_radius }
-      favicon = { enabledTypes = ["SVG"] }
-      pageBackground = {
-        image = { enabled = true }
-      }
-      form = {
-        borderRadius = local.form_radius
-        lightMode    = { backgroundColor = "ffffffff", borderColor = "e6d9c9ff" }
-        logo = {
-          enabled       = true
-          formInclusion = "IN"
-          location      = "CENTER"
-          position      = "TOP"
-        }
-      }
-      primaryButton = {
-        lightMode = {
-          defaults = { backgroundColor = "ae481eff", textColor = "ffffffff" }
-          hover    = { backgroundColor = "933b18ff", textColor = "ffffffff" }
-          active   = { backgroundColor = "793013ff", textColor = "ffffffff" }
-        }
-      }
-    }
-  })
+  }
+
+  settings = jsonencode(local.login_settings)
 
   depends_on = [aws_cognito_user_pool_domain.login]
 }
