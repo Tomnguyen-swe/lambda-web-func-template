@@ -220,6 +220,7 @@ module "monitoring" {
   function_name  = var.function_name
   endpoint_name  = aws_lambdaweb_function_endpoint.dev.endpoint_name
   ai_name        = module.ai_worker.function_name
+  ai_dlq_name    = module.ai_worker.dead_letter_queue_name
   google_enabled = module.auth.google_enabled
   google_name    = module.auth.google_name
 }

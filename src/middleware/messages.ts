@@ -1,3 +1,4 @@
+import { databaseFailure, recordFailure } from "./request-log.ts";
 import { randomUUID } from "node:crypto";
 import { json, Router } from "express";
 import { query } from "../lib/cloudflare.ts";
@@ -23,7 +24,7 @@ messages.get("/", async (req, res) => {
      ORDER BY m.date_created DESC, m.rowid DESC`,
     [res.locals.userId, chatId],
   );
-  if (error) return void res.sendStatus(502);
+  if (error) return databaseFailure(res, error);
   res.json(rows);
 });
 
@@ -48,7 +49,7 @@ messages.post("/", json(), async (req, res) => {
      RETURNING id, message, role, chat_id, date_created, date_updated`,
     [messageId, message, chatId, res.locals.userId],
   );
-  if (error) return void res.sendStatus(502);
+  if (error) return databaseFailure(res, error);
   if (!rows.length) return void res.sendStatus(404);
 
   if (res.destroyed) return;
@@ -59,7 +60,7 @@ messages.post("/", json(), async (req, res) => {
   let closed = false;
   let streaming = false;
   const ready = Promise.withResolvers<void>();
-  let timeout = setTimeout(() => fail("stream_failed"), 10000);
+  let timeout = setTimeout(() => fail("stream_failed", new DOMException("Timeout", "TimeoutError")), 10000);
   const cleanup = (failed = true) => {
     if (closed) return;
     closed = true;
@@ -69,8 +70,10 @@ messages.post("/", json(), async (req, res) => {
     clearTimeout(timeout);
     if (unsubscribe) void attempt(unsubscribe);
   };
-  const fail = (reply_status: "queue_failed" | "stream_failed") => {
+  const fail = (reply_status: "queue_failed" | "stream_failed", error?: unknown) => {
     if (closed) return;
+    const operation = reply_status === "queue_failed" ? "SqsSend" : finishStream ? "ReplyStream" : "RedisSubscribe";
+    recordFailure(res, operation, error);
     cleanup();
     if (res.destroyed) return;
     if (streaming) res.end(JSON.stringify({ reply_status }) + "\n");
@@ -97,7 +100,7 @@ messages.post("/", json(), async (req, res) => {
       subscriber.removeAllListeners();
       return subscriber.unsubscribe();
     };
-    subscriber.on("error", () => fail("stream_failed"));
+    subscriber.on("error", error => fail("stream_failed", error));
     subscriber.on("subscribe", count => {
       if (count > 0 && !closed && !finishStream) {
         subscribed();
@@ -121,11 +124,11 @@ messages.post("/", json(), async (req, res) => {
     return ready.promise;
   });
   clearTimeout(timeout);
-  if (subscribeError) return fail("stream_failed");
+  if (subscribeError) return fail("stream_failed", subscribeError);
   if (closed || res.destroyed) return;
 
   // Cover queue delivery and streaming, including a worker that never publishes.
-  timeout = setTimeout(() => fail("stream_failed"), 60_000);
+  timeout = setTimeout(() => fail("stream_failed", new DOMException("Timeout", "TimeoutError")), 60_000);
   const [, queueError] = await attempt(() => measure("SqsSend", () => {
     const queueUrl = process.env.AI_QUEUE_URL;
     if (!queueUrl) throw new Error("Missing AI_QUEUE_URL");
@@ -138,7 +141,7 @@ messages.post("/", json(), async (req, res) => {
   }));
 
   if (queueError) {
-    return fail("queue_failed");
+    return fail("queue_failed", queueError);
   }
   startStream();
 });

@@ -105,3 +105,7 @@ output "queue_url" {
 output "function_name" {
   value = aws_lambda_function.ai.function_name
 }
+
+output "dead_letter_queue_name" {
+  value = aws_sqs_queue.ai_dead_letter.name
+}

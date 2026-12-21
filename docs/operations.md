@@ -143,12 +143,15 @@ block destruction until its remaining versions and delete markers are removed.
 After the first apply, open the AWS email sent to `keith.chen.dev@gmail.com` and select
 **Confirm subscription** to start receiving alerts. No second apply is needed.
 
-| Component | What triggers the alarm in a five-minute period |
+| Component | Alarm threshold (five minutes unless noted) |
 | --- | --- |
 | Web app | At least one HTTP 5xx response from the `-dev` endpoint |
-| AI worker | At least one Lambda execution error while processing SQS messages |
+| AI worker | At least five Lambda execution errors while processing SQS messages |
+| AI dead-letter queue | At least one visible message in a one-minute period (Maximum) |
 | Messages cleanup | At least one Lambda execution error during cleanup |
 | Google account linking | At least one Lambda execution error, when Google sign-in is enabled |
+
+The worker alarm catches bursts of errors. The DLQ alarm catches jobs that exhausted their retries, even when the failures were spread out. One incident can trigger both alarms.
 
 SNS sends an email when an alarm enters `ALARM`. Repeated errors during the same
 alarm and recovery do not trigger additional emails. Missing data counts as healthy. If EventBridge never invokes the cleanup worker, its Lambda error alarm stays silent.
@@ -156,6 +159,20 @@ alarm and recovery do not trigger additional emails. Missing data counts as heal
 These alarms detect Cloudflare D1 or Upstash Redis failures only when they cause
 a monitored error. Terraform runs no scheduled database checks. Configure any
 provider-side alerts separately in Cloudflare and Upstash.
+
+## Tracing Express failures
+
+Copy the `X-Request-ID` response header from the browser's Network panel. In CloudWatch Logs Insights, select the web function log group and replace `REQUEST_ID` in this query.
+
+```text
+fields @timestamp, requestId, method, route, status, operation, errorType, upstreamStatus, durationMs
+| filter event = "request_failed" and requestId = "REQUEST_ID"
+| sort @timestamp desc
+```
+
+Express emits one JSON error record on response close for HTTP 5xx responses and recorded failures. A saved message can return 201 even if queue delivery or streaming fails. Check `operation` for `SqsSend`, `RedisSubscribe` or `ReplyStream`. The web 5xx alarm does not cover those 201 responses.
+
+The ID identifies one Express request and is separate from Lambda invocation IDs. It stays out of metric dimensions. Error records omit raw URLs, message text, tokens, stack traces and SDK error messages.
 
 ## CloudWatch custom metrics
 

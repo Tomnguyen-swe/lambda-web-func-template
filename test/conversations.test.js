@@ -22,7 +22,10 @@ const { chats } = await import("../src/middleware/chats.ts");
 const { redis } = await import("../src/lib/redis.ts");
 const { messages } = await import("../src/middleware/messages.ts");
 
+const { requestLog, handleError } = await import("../src/middleware/request-log.ts");
 const app = express();
+app.use(requestLog);
+app.get("/api/v1/fault", async () => { throw new TypeError("private"); });
 app.use((req, res, next) => {
   res.locals.userId = req.testUser;
   next();
@@ -30,6 +33,13 @@ app.use((req, res, next) => {
 app.use("/api/v1/chats", chats);
 app.use("/api/v1/messages", messages);
 app.use((_req, res) => res.sendStatus(404));
+app.use(handleError);
+
+function captureErrors(t) {
+  const logs = [];
+  t.mock.method(console, "error", line => logs.push(JSON.parse(line)));
+  return logs;
+}
 
 async function request(method, path, body, user = "alice") {
   const req = new IncomingMessage(new Socket());
@@ -53,6 +63,7 @@ async function request(method, path, body, user = "alice") {
       return true;
     };
     res.end = data => {
+      res.emit("close");
       if (records.length && data) records.push(JSON.parse(data));
       ended = true;
       resolve(data);
@@ -163,6 +174,7 @@ for (const failure of ["queue_failed", "stream_failed", "timeout"]) {
     subscriber.unsubscribe = t.mock.fn(async () => {});
     t.mock.method(redis, "subscribe", () => subscriber);
     const send = t.mock.method(SQSClient.prototype, "send", async () => { throw new Error("queue unavailable"); });
+    const logs = captureErrors(t);
     if (failure === "timeout") t.mock.timers.enable({ apis: ["setTimeout"] });
     const pending = request("POST", "/messages", { chat_id: "chat", message: "Hello" });
     await new Promise(resolve => setImmediate(resolve));
@@ -171,6 +183,10 @@ for (const failure of ["queue_failed", "stream_failed", "timeout"]) {
     else subscriber.emit("error", new Error("redis unavailable"));
     const result = await pending;
     assert.equal(result.status, 201);
+    assert.equal(logs.length, 1);
+    assert.equal(logs[0].operation, failure === "queue_failed" ? "SqsSend" : "RedisSubscribe");
+    assert.equal(logs[0].status, 201);
+    assert.doesNotMatch(JSON.stringify(logs), /Hello|unavailable/);
     assert.equal(result.body.reply_status, failure === "timeout" ? "stream_failed" : failure);
     assert.equal(result.body.id, sql.prepare("SELECT id FROM messages").get().id);
     assert.equal(send.mock.callCount(), failure === "queue_failed" ? 1 : 0);
@@ -289,3 +305,33 @@ for (const [method, path, status] of [
     assert.equal((await request(method, path)).status, status);
   });
 }
+
+test("request IDs correlate safe D1 and unexpected error logs without logging normal responses", async t => {
+  const logs = captureErrors(t);
+  const ids = [];
+  const setHeader = ServerResponse.prototype.setHeader;
+  t.mock.method(ServerResponse.prototype, "setHeader", function (name, value) {
+    if (name.toLowerCase() === "x-request-id") ids.push(value);
+    return setHeader.call(this, name, value);
+  });
+  setupDatabase(t);
+  await request("GET", "/chats");
+  await request("GET", "/chats/missing");
+  assert.equal(logs.length, 0);
+  cloudflare.d1.database.query.mock.mockImplementation(async () => {
+    throw Object.assign(new Error("private"), { status: 429, name: "SecretError" });
+  });
+  await request("GET", "/chats/private-id?token=private");
+  const response = await request("GET", "/fault");
+  assert.equal(response.status, 500);
+  assert.equal(String(response.body), "Internal Server Error");
+  assert.equal(new Set(ids).size, 4);
+  assert.deepEqual(logs.map(log => log.requestId), ids.slice(2));
+  assert.equal(logs[0].route, "/api/v1/chats/:id");
+  assert.equal(logs[0].operation, "D1Query");
+  assert.equal(logs[0].status, 502);
+  assert.equal(logs[0].upstreamStatus, 429);
+  assert.equal(logs[1].errorType, "TypeError");
+  assert.equal(logs[1].operation, "Express");
+  assert.doesNotMatch(JSON.stringify(logs), /private|alice|SecretError/);
+});

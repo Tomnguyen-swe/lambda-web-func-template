@@ -51,6 +51,8 @@ That changed the order of operations. The web app waits for Redis to confirm the
 
 A retry could generate a completely different meow for the same message. I give each reply an ID derived from the original message ID so the worker can recognize a reply it already saved. After five unsuccessful receives, SQS moves the job to a dead-letter queue where I can investigate it.
 
+I monitor the worker and the queue separately. Five worker errors in five minutes tell me failures are clustering. A single visible message in the dead-letter queue tells me a job needs investigation, even if its retries were too far apart to trigger the worker alarm.
+
 ### Deleting a long conversation
 
 I wanted a chat to disappear as soon as someone confirmed deletion. The API timestamps one chat row. The database views immediately hide the chat and its messages, so the user can move on without waiting for every message to be updated.
@@ -73,7 +75,7 @@ The feature I learned the most from was reopening a chat. It looks simple on scr
 
 ## 🚀 Possible next steps
 
-- Alert if the midnight cleanup never runs or if a message lands in the dead-letter queue.
+- Alert if the midnight cleanup never runs.
 - Build a CloudWatch dashboard for reply latency, stream failures, queue depth and daily cleanup counts.
 - Add a GitHub Actions workflow to run tests and review Terraform plans before deployment.
 - Measure whether server-rendering the first chat page or caching recent messages in Redis improves load time over the current browser prefetching.

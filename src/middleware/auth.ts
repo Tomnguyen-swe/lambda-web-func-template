@@ -1,3 +1,4 @@
+import { recordFailure } from "./request-log.ts";
 import { https, HttpError } from "../lib/https.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { Router, type Request } from "express";
@@ -81,7 +82,8 @@ auth.get(callback, async (req, res) => {
     res.cookie(session, token, { ...options, expires: user.expires });
     const destination = "/c/" + chatId;
     res.redirect(303, chatPath.test(destination) ? destination : "/");
-  } catch {
+  } catch (error) {
+    recordFailure(res, "CognitoCallback", error);
     res.status(503).send('Login unavailable. <a href="/">Try again</a>');
   }
 });
@@ -106,7 +108,8 @@ auth.use(async (req, res, next) => {
       res.set("Referrer-Policy", "same-origin");
       return next();
     }
-  } catch {
+  } catch (error) {
+    recordFailure(res, "VerifyToken", error);
     return void res.sendStatus(503);
   }
   // Preserve only a validated chat UUID across managed login.
@@ -123,7 +126,10 @@ auth.get("/api/v1/auth/me", async (req, res) => {
     headers: { Authorization: "Bearer " + cookie(req, session) },
     signal: AbortSignal.timeout(5000),
   });
-  if (error || !profile || profile.sub !== res.locals.userId) return void res.sendStatus(502);
+  if (error || !profile || profile.sub !== res.locals.userId) {
+    recordFailure(res, "CognitoProfile", error);
+    return void res.sendStatus(502);
+  }
 
   const field = (key: string) => typeof profile[key] === "string" ? profile[key].trim() : "";
   const name = field("name") ||
