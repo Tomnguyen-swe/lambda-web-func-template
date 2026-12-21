@@ -40,6 +40,16 @@
       </div>
     </footer>
   </aside>
+  <dialog id="delete-chat" aria-labelledby="delete-heading" aria-describedby="delete-description">
+    <form method="dialog">
+      <h2 id="delete-heading">Delete chat?</h2>
+      <p id="delete-description">This will remove <strong id="delete-name" dir="auto"></strong> and its messages from your chat history.</p>
+      <div>
+        <button value="cancel" autofocus>Cancel</button>
+        <button value="delete">Delete chat</button>
+      </div>
+    </form>
+  </dialog>
   <div id="request-error" role="alert"></div>
   <main>
     <header>

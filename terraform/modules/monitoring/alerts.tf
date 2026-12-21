@@ -18,6 +18,11 @@ locals {
         EndpointName = var.endpoint_name
       }
     }
+    messages-cleanup = {
+      namespace   = "AWS/Lambda"
+      metric_name = "Errors"
+      dimensions  = { FunctionName = "${var.function_name}-messages-cleanup" }
+    }
     ai = {
       namespace   = "AWS/Lambda"
       metric_name = "Errors"

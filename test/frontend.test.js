@@ -529,3 +529,30 @@ test('account photo loads from the profile and falls back when missing or broken
   view.renderProfile('Cat');
   assert.equal(image.src, '/avatar.svg');
 });
+
+test('delete dialog only deletes the confirmed chat and resets on Escape', async t => {
+  const { ChatView } = await import('../src/frontend/src/chats/view.js');
+  mockBrowser(t);
+  globalThis.matchMedia = () => ({ matches: false });
+  t.after(() => delete globalThis.matchMedia);
+  const dialog = { showModal: t.mock.fn() };
+  const title = {};
+  document.getElementById = id => id === 'delete-chat' ? dialog : title;
+  const view = new ChatView();
+  const remove = t.mock.fn();
+  const chat = { id: 'first', name: '<My chat>' };
+  view.renderDeleteDialog(chat, remove);
+  assert.equal(title.textContent, chat.name);
+  assert.equal(dialog.showModal.mock.callCount(), 1);
+  dialog.returnValue = 'cancel';
+  dialog.onclose();
+  assert.equal(remove.mock.callCount(), 0);
+  view.renderDeleteDialog(chat, remove);
+  dialog.returnValue = 'delete';
+  dialog.onclose();
+  assert.deepEqual(remove.mock.calls[0].arguments, [chat]);
+  view.renderDeleteDialog({ id: 'second', name: null }, remove);
+  assert.equal(title.textContent, 'New chat');
+  dialog.onclose();
+  assert.equal(remove.mock.callCount(), 1);
+});

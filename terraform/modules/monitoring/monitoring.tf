@@ -1,8 +1,9 @@
 locals {
   log_groups = merge({
-    web       = "/aws/lambda/web/${var.function_name}"
-    web_local = "/aws/lambda/web/${var.function_name}.local"
-    ai        = "/aws/lambda/${var.function_name}-ai"
+    web              = "/aws/lambda/web/${var.function_name}"
+    web_local        = "/aws/lambda/web/${var.function_name}.local"
+    messages-cleanup = "/aws/lambda/${var.function_name}-messages-cleanup"
+    ai               = "/aws/lambda/${var.function_name}-ai"
     }, var.google_enabled ? {
     google = "/aws/lambda/${var.function_name}-link-google"
   } : {})

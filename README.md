@@ -124,8 +124,8 @@ for the signed-request origin.
 ## Build and deploy
 
 After Terraform is initialized, run `npm run deploy` from the project root to
-rebuild all three archives and run Terraform apply with `--auto-approve`.
-After a successful deploy, npm deletes all three local ZIPs. Rebuild them
+rebuild all four archives and run Terraform apply with `--auto-approve`.
+After a successful deploy, npm deletes all four local ZIPs. Rebuild them
 before running Terraform directly.
 
 For a saved plan, start from the project root and rebuild before planning.
@@ -134,6 +134,7 @@ For a saved plan, start from the project root and rebuild before planning.
 npm run build
 npm run build:oauth
 npm run build:ai-worker
+npm run build:messages-cleanup
 cd terraform
 terraform init
 terraform validate
@@ -162,6 +163,7 @@ After the first apply, open the AWS email sent to `keith.chen.dev@gmail.com` and
 | --- | --- |
 | Web app | At least one HTTP 5xx response from the `-dev` endpoint |
 | AI worker | At least one Lambda execution error while processing SQS messages |
+| Messages cleanup | `D1Query` also reports `MessagesSoftDeleted`. Use Sum to count newly marked messages, including zero on successful runs with no changes. |
 | Google account linking | At least one Lambda execution error, when Google sign-in is enabled |
 
 SNS sends an email when an alarm enters `ALARM`. Repeated errors during the same
@@ -181,9 +183,10 @@ The functions write Embedded Metric Format events to stdout without message text
 | --- | --- |
 | Web app | `ApiRequest` (through response close), `D1Query`, `RedisSubscribe` (until acknowledgment), `SqsSend`, `ReplyStream` (from subscription acknowledgment through completion or disconnect) |
 | AI worker | `MeowGeneration`, `D1Query` (save reply), `RedisPublish` (each chunk and completion marker), `RedisStream` (whole stream including pacing delays) |
+| Messages cleanup | `D1Query` also reports `MessagesSoftDeleted`. Use Sum to count newly marked messages, including zero on successful runs with no changes. |
 | Google account linking | `PreSignup`, `CognitoLookup`, `CognitoLink` (only when linking an existing account) |
 
-The worker batches up to 32 chunk timings and the completion marker into one
+The AI worker batches up to 32 chunk timings and the completion marker into one
 `RedisPublish` event per stream. Individual samples remain available for latency
 percentiles. A complete reply emits four metric events, regardless of chunk count.
 
@@ -254,6 +257,8 @@ Terraform sets `AI_QUEUE_URL` for the web function.
 For local submissions, run `terraform -chdir=terraform output -json sqs_environment`
 after applying Terraform. Copy `AI_QUEUE_URL` and `AWS_REGION` into the root
 `.env` and use AWS credentials with `sqs:SendMessage` access to the queue.
+
+`npm run build:messages-cleanup` packages `triggers/messages-cleanup.mjs` in `messages-cleanup.zip`. EventBridge runs it daily at midnight UTC. It copies each deleted chat’s deletion timestamp to messages whose `date_deleted` is still null. All rows are retained.
 
 `npm run build:ai-worker` packages `triggers/ai.mjs` and the Cloudflare and Upstash Redis SDKs in `ai.zip`. Terraform enables
 SQS polling by default. Set `ai_worker_enabled = false` to pause it.

@@ -1,5 +1,17 @@
 // A numeric array preserves individual latency samples in one EMF log event.
 export function emitMetric(operation, duration, failures) {
+  writeMetrics(operation, [
+    { Name: "Duration", Unit: "Milliseconds" },
+    { Name: "Failures", Unit: "Count" },
+  ], { Duration: duration, Failures: failures });
+}
+
+export function emitCount(operation, metric, count) {
+  if (!Number.isSafeInteger(count) || count < 0) return;
+  writeMetrics(operation, [{ Name: metric, Unit: "Count" }], { [metric]: count });
+}
+
+function writeMetrics(operation, metrics, values) {
   const name = process.env.METRICS_FUNCTION_NAME || process.env.AWS_LAMBDA_FUNCTION_NAME;
   if (!name) return;
   const event = {
@@ -8,16 +20,12 @@ export function emitMetric(operation, duration, failures) {
       CloudWatchMetrics: [{
         Namespace: "CatGPT",
         Dimensions: [["FunctionName", "Operation"]],
-        Metrics: [
-          { Name: "Duration", Unit: "Milliseconds" },
-          { Name: "Failures", Unit: "Count" },
-        ],
+        Metrics: metrics,
       }],
     },
     FunctionName: name,
     Operation: operation,
-    Duration: duration,
-    Failures: failures,
+    ...values,
   };
   try {
     process.stdout.write(JSON.stringify(event) + "\n");

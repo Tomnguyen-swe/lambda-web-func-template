@@ -228,7 +228,9 @@ test("chat routes enforce ownership and soft deletion against the SQLite schema"
     assert.equal((await request(method, path, undefined, "bob")).status, 404);
   }
   sql.prepare("INSERT INTO messages(id, message, chat_id) VALUES ('1','hello',?)").run(chat.id);
+  const originalMessages = sql.prepare("SELECT * FROM messages").all();
   assert.equal((await request("DELETE", path)).status, 204);
+  assert.deepEqual(sql.prepare("SELECT * FROM messages").all(), originalMessages);
   assert.equal((await request("DELETE", path)).status, 404);
   assert.equal((await request("GET", path)).status, 404);
   assert.deepEqual((await request("GET", "/chats")).body, []);

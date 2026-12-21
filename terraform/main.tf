@@ -16,13 +16,15 @@ variable "ai_worker_enabled" {
 
 locals {
   app_origin = "https://${module.dns.domain}"
-  worker_environment = {
+  d1_environment = {
+    CLOUDFLARE_API_TOKEN = var.cloudflare_api_token
+    CLOUDFLARE_ID        = var.cloudflare_id
+    CLOUDFLARE_D1_DB_ID  = var.cloudflare_d1_db_id
+  }
+  worker_environment = merge(local.d1_environment, {
     UPSTASH_REDIS_REST_URL   = var.upstash_redis_rest_url
     UPSTASH_REDIS_REST_TOKEN = var.upstash_redis_rest_token
-    CLOUDFLARE_API_TOKEN     = var.cloudflare_api_token
-    CLOUDFLARE_ID            = var.cloudflare_id
-    CLOUDFLARE_D1_DB_ID      = var.cloudflare_d1_db_id
-  }
+  })
   package = "${path.module}/../prod.zip"
 }
 
@@ -144,6 +146,16 @@ resource "aws_lambdaweb_function_endpoint" "dev" {
 }
 
 # AI request queue and worker
+module "messages_cleanup" {
+  depends_on = [module.monitoring.log_group_names]
+
+  source             = "./modules/messages_cleanup"
+  function_name      = var.function_name
+  package_path       = "${path.module}/../messages-cleanup.zip"
+  assume_role_policy = aws_iam_role.web.assume_role_policy
+  environment        = local.d1_environment
+}
+
 module "ai_worker" {
   depends_on = [module.monitoring.log_group_names]
 

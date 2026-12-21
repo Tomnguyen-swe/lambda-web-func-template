@@ -31,7 +31,7 @@ export class ChatView {
     get('collapse').onclick = () => this.renderSidebar(document.body.classList.contains('closed'));
     get('shade').onclick = () => this.renderSidebar(false);
     document.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && this.#mobile.matches && !this.getOpenPopover()) this.renderSidebar(false);
+      if (event.key === 'Escape' && this.#mobile.matches && !get('delete-chat').open && !this.getOpenPopover()) this.renderSidebar(false);
     });
 
     get('new').onclick = get('compose').onclick = () => select(null);
@@ -50,6 +50,17 @@ export class ChatView {
 
   renderError(text) {
     get('request-error').textContent = text;
+  }
+
+  renderDeleteDialog(chat, deleteChat) {
+    const dialog = get('delete-chat');
+    get('delete-name').textContent = chat.name || 'New chat';
+    // Escape leaves the previous return value intact.
+    dialog.returnValue = 'cancel';
+    dialog.onclose = () => {
+      if (dialog.returnValue === 'delete') deleteChat(chat);
+    };
+    dialog.showModal();
   }
 
   renderChats(chats, current, select, deleteChat) {
@@ -72,10 +83,8 @@ export class ChatView {
       remove.className = 'remove';
       remove.textContent = '×';
       remove.setAttribute('aria-label', 'Delete ' + link.title);
-      remove.onclick = () => {
-        if (!confirm('Delete this chat?')) return;
-        deleteChat(chat);
-      };
+      remove.setAttribute('aria-haspopup', 'dialog');
+      remove.onclick = () => this.renderDeleteDialog(chat, deleteChat);
       item.append(link, remove);
       list.append(item);
     }
