@@ -1,276 +1,72 @@
 # CatGPT
 
-[Open CatGPT](https://catgpt.stream)
+[Try CatGPT](https://catgpt.stream) · [Explore the architecture](docs/architecture.dot.png?raw=true) · [Setup, API and deployment](docs/operations.md)
 
-## Architecture
+CatGPT is a chat app where every reply is a meow. I built it to learn how to deliver a live response, keep a conversation available after a disconnect, and find out when something goes wrong. The worker generates the meows, and the browser offers a playful translation.
 
-<a href="docs/architecture.dot.png?raw=true"><img src="docs/architecture.svg" width="100%" alt="CatGPT architecture showing Cloudflare DNS, CloudFront, WAF, Cognito sign-in, the Lambda web app, queued replies, storage and monitoring"></a>
+## 🎯 Goals of this project
 
-[Open the full-size diagram](docs/architecture.dot.png?raw=true) (2880 × 1950). Click to zoom in, then scroll or swipe to explore.
+- Provision a serverless chat app and its supporting infrastructure with Terraform.
+- Keep conversations private to the signed-in user across password and Google sign-in.
+- Stream replies as they arrive and let users recover them if the connection drops.
+- Make failed jobs visible and safe to retry without creating duplicate replies.
+- Keep chat deletion fast even when a conversation has thousands of messages.
 
-Cloudflare DNS points the site to CloudFront and `auth.catgpt.stream` to Cognito. AWS WAF limits requests across the site. CloudFront signs requests to the Lambda web endpoint.
+## 🧰 Key skills used
 
-Cognito handles sign-in and invokes the account-linking Lambda for Google registration.
-The Express app serves the frontend and verifies access tokens. S3 stores the deployment package.
-
-The numbered steps trace chat delivery and monitoring. All three functions emit custom timings. Separate CloudWatch alarms send native error alerts through SNS.
-
-The chat API uses Cloudflare D1. Message creation uses SQS and Upstash Redis Pub/Sub. The worker saves randomized meow replies in D1 before streaming them.
-
-[Edit in draw.io](docs/architecture.drawio) · [TerraVision graph](docs/architecture.tvg.json) · [Flow annotations](docs/architecture.annotations.yml)
-
-## Getting started
-
-Use Node.js 24, npm, zip, Terraform 1.10+ and AWS credentials for the target account.
-Run `npm ci` and `npm ci --prefix triggers` before building. Run `node --test test/*.test.js` to run the test suite.
-
-## Chat API
-
-Apply [the SQLite schema](dbo/tables.sql) to D1 and configure `CLOUDFLARE_API_TOKEN`,
-`CLOUDFLARE_ID` (account ID), and `CLOUDFLARE_D1_DB_ID` before starting the server.
-For databases created before message roles were added, apply
-[the message role migration](dbo/migrations/001_message_role.sql) once.
-Existing rows default to `user`. Set `role` to `assistant` when saving AI replies.
-
-If `chats.name` is still required, apply [the nullable name migration](dbo/migrations/002_nullable_chat_name.sql) once.
-All chat operations use the signed-in user's Cognito ID.
-
-| Method | Path | Result |
-| --- | --- | --- |
-| GET | `/api/v1/chats` | Active chats, newest first |
-| GET | `/api/v1/messages?chat_id=<id>` | Active messages in one chat, newest first |
-| GET | `/api/v1/chats/:id` | One active chat |
-| POST | `/api/v1/messages` | Send `{"chat_id":"<id>","message":"Hello"}`. The API always assigns `user` (201). |
-| POST | `/api/v1/chats` | Send an empty request or `{}` to create a chat (201). The name defaults to `NULL`. |
-| PUT | `/api/v1/chats/:id` | Rename an active chat with `{"name":"New title"}` |
-| DELETE | `/api/v1/chats/:id` | Soft-delete the chat (204) |
-
-Both lists return all matching active records in a single JSON array.
-
-Missing, deleted, and other users' chats return 404 on individual requests.
-
-## Local Terraform settings
-
-On a fresh checkout, run `cp terraform/terraform.tfvars.example terraform/terraform.tfvars`
-from the project root. Keep the local file private. Set `cloudflare_terraform_token`
-to the DNS account token with Zone Read and DNS Edit for `catgpt.stream`.
-The app uses the separate `cloudflare_api_token` for D1. Terraform passes the DNS
-token only to the Cloudflare provider and omits it from state and saved plans.
-
-## Terraform state
-
-The S3 backend uses `s3://sample-app-tf-state/sample-app/terraform.tfstate`
-in us-west-2 with encryption and native S3 locking. Keep bucket versioning enabled.
-This bucket is managed independently of the application.
-
-For the initial move, run `terraform init -migrate-state` inside `terraform/` with
-the original local state present. Confirm copying to an empty destination. If Terraform
-finds an existing remote state, stop and compare it before overwriting anything.
-Verify `terraform state list` before planning. After migration use `terraform init`
-on new checkouts.
-
-Keep .terraform/terraform.tfstate for backend metadata. S3 object versioning
-preserves state history when enabled on the bucket.
-
-## Managed login
-
-After deploying, run `terraform output -raw managed_login_url` in the terraform
-directory and open the returned URL. Anyone can choose **Sign up** on the Cognito
-login page, enter an email address and password, and confirm the account with
-the code sent by email. Invited users can still set their password on first login.
-
-The callback at `/api/v1/auth/callback` exchanges the authorization code using PKCE.
-Express checks the signed access token in an HTTP-only cookie before serving
-the frontend or API. Sign out clears the browser cookie and ends Cognito managed login.
-The app requests a new login when the access token expires. The Cognito browser
-session may still allow automatic sign-in.
-
-The [auth module](terraform/modules/auth) manages the Cognito user pool, app
-client, sign-in domains, branding and Google identity provider. Its nested
-[link_google module](terraform/modules/auth/link_google) manages the pre-sign-up
-Lambda and its permissions. The [DNS module](terraform/modules/dns) manages
-the certificate and DNS records for `auth.catgpt.stream`.
-
-Terraform derives the production callback and logout URLs from the domain in
-`terraform/modules/dns/variables.tf`. The public origin is `https://catgpt.stream` and CloudFront
-redirects `www` to that host before login.
-For local development, run `terraform output -json auth_environment` from terraform/
-after deployment. Copy the values to the root .env as KEY=value lines.
-Local and production login request `openid email profile`. Set
-`COGNITO_PROFILE_SCOPE=false` only for a client without profile access.
-Google sign-in syncs the picture URL to Cognito. Linked password logins can
-display the same picture. If unavailable, the sidebar uses the CatGPT avatar.
-Run `npm run dev` from the project root and open http://localhost:3000/.
-Use localhost for the registered redirect and leave APP_ORIGIN unset locally.
-
-## DNS and edge protection
-
-The [dns module](terraform/modules/dns) manages Cloudflare DNS, ACM, CloudFront,
-WAF and the Lambda origin access policy. The root module passes in the Lambda endpoint and configures the AWS and Cloudflare providers.
-
-Cloudflare serves DNS only. Terraform creates the ACM validation CNAMEs and keeps
-them for renewal. A single certificate in us-east-1 covers the apex and www.
-CloudFront forwards cookies and query strings with caching disabled. Its origin
-access control signs requests to the IAM-protected Lambda Web endpoint.
-
-AWS WAF applies one site-wide limit of 2,000 requests per IP over five minutes.
-Enforcement is approximate. Blocked requests receive HTTP 403.
-Terraform requests the CloudFront Free plan before publishing the site records.
-
-Renaming the Web Function changes its AWS hostname. CloudFront follows the
-endpoint resource, so the public origin stays the same. Use `terraform output
--raw endpoint_url` for the public URL and `terraform output -raw origin_url`
-for the signed-request origin.
-
-## Build and deploy
-
-After Terraform is initialized, run `npm run deploy` from the project root to
-rebuild all four archives and run Terraform apply with `--auto-approve`.
-After a successful deploy, npm deletes all four local ZIPs. Rebuild them
-before running Terraform directly.
-
-For a saved plan, start from the project root and rebuild before planning.
-
-```sh
-npm run build
-npm run build:oauth
-npm run build:ai-worker
-npm run build:messages-cleanup
-cd terraform
-terraform init
-terraform validate
-terraform plan -out=deploy.tfplan
-```
-
-`npm run build` compiles TypeScript into `dist/`, packages the app and production
-dependencies into `prod.zip` at the project root, then removes `dist/`.
-Terraform uses the ZIP hash to detect changes and uploads new versions to S3
-under the same key. Keep the ZIP unchanged between plan and apply.
-
-Review the plan, then run `terraform apply deploy.tfplan` and
-`terraform output -raw endpoint_url`. Commit `.terraform.lock.hcl` and keep local state backups private.
-
-Terraform does not manage the old CLI-created roles, deployment artifacts or prior
-revisions. Check these separately during cleanup. A nonempty versioned bucket can
-block destruction until its remaining versions and delete markers are removed.
-
-## CloudWatch alarms
-
-[Terraform](terraform/modules/monitoring/alerts.tf) creates an SNS topic named `${var.function_name}-cloudwatch-alerts`.
-After the first apply, open the AWS email sent to `keith.chen.dev@gmail.com` and select
-**Confirm subscription** to start receiving alerts. No second apply is needed.
-
-| Component | What triggers the alarm in a five-minute period |
+| Area | Tools and techniques |
 | --- | --- |
-| Web app | At least one HTTP 5xx response from the `-dev` endpoint |
-| AI worker | At least one Lambda execution error while processing SQS messages |
-| Messages cleanup | `D1Query` also reports `MessagesSoftDeleted`. Use Sum to count newly marked messages, including zero on successful runs with no changes. |
-| Google account linking | At least one Lambda execution error, when Google sign-in is enabled |
+| Infrastructure and delivery | Terraform modules, AWS IAM roles, versioned Amazon S3 deployment packages |
+| Web and identity | Cloudflare DNS, Amazon CloudFront, AWS WAF, ACM, Amazon Cognito, Google sign-in |
+| Background work | AWS Lambda, Amazon SQS, dead-letter queues, Amazon EventBridge |
+| Data and streaming | Cloudflare D1, SQLite, Upstash Redis Pub/Sub, streamed JSON |
+| Monitoring | Amazon CloudWatch logs, custom metrics and alarms, Amazon SNS, AWS Budgets |
+| Application development | TypeScript, Node.js, Express, browser JavaScript, automated tests |
 
-SNS sends an email when an alarm enters `ALARM`. Repeated errors during the same
-alarm and recovery do not trigger additional emails. Missing data counts as healthy.
+### Architecture
 
-These alarms detect Cloudflare D1 or Upstash Redis failures only when they cause
-a monitored error. Terraform runs no scheduled database checks. Configure any
-provider-side alerts separately in Cloudflare and Upstash.
+[Open the full-size TerraVision diagram](docs/architecture.dot.png?raw=true) to zoom and scroll. Steps 1–5 follow a chat request and steps 6–8 show how errors reach my inbox.
 
-## CloudWatch custom metrics
+**Nightly cleanup (steps 9–11)** runs at midnight UTC. EventBridge invokes the [Messages Cleanup Lambda](triggers/messages-cleanup.mjs) at **step 10**, between the Google linking Lambda and the dead-letter queue. It copies deletion timestamps from chats to messages in Cloudflare D1.
 
-In CloudWatch, open **Metrics → All metrics → CatGPT** and select **FunctionName, Operation**.
-Use p95 of `Duration` (milliseconds) for latency and Sum of `Failures` for failed operations.
-The functions write Embedded Metric Format events to stdout without message text or user identifiers.
+<details open>
+<summary>Expand or collapse the diagram</summary>
 
-| Function | Operations |
-| --- | --- |
-| Web app | `ApiRequest` (through response close), `D1Query`, `RedisSubscribe` (until acknowledgment), `SqsSend`, `ReplyStream` (from subscription acknowledgment through completion or disconnect) |
-| AI worker | `MeowGeneration`, `D1Query` (save reply), `RedisPublish` (each chunk and completion marker), `RedisStream` (whole stream including pacing delays) |
-| Messages cleanup | `D1Query` also reports `MessagesSoftDeleted`. Use Sum to count newly marked messages, including zero on successful runs with no changes. |
-| Google account linking | `PreSignup`, `CognitoLookup`, `CognitoLink` (only when linking an existing account) |
+<a href="docs/architecture.dot.png?raw=true"><img src="docs/architecture.dot.png" width="100%" alt="CatGPT architecture showing CloudFront, Cognito, the web Lambda, SQS reply processing, Redis streaming, nightly EventBridge cleanup in D1, and CloudWatch alerts through SNS"></a>
 
-The AI worker batches up to 32 chunk timings and the completion marker into one
-`RedisPublish` event per stream. Individual samples remain available for latency
-percentiles. A complete reply emits four metric events, regardless of chunk count.
+</details>
 
-Timings overlap. A failed Redis publish can count as both a publish and a stream failure.
-A missing Cognito account is an expected lookup result. API failures include HTTP 5xx
-responses and premature disconnects. These metrics cover actual requests and have no
-additional SNS alarms. CloudWatch custom metric and log ingestion charges may apply.
+[Zoomable SVG](docs/architecture.svg) · [Editable draw.io file](docs/architecture.drawio) · [TerraVision graph](docs/architecture.tvg.json) · [Flow annotations](docs/architecture.annotations.yml)
 
-## CloudWatch costs and retention
+## 💭 Reflection / what I learned
 
-[Terraform](terraform/modules/monitoring/monitoring.tf) adopts existing log groups or creates them
-before deployment. It sets 30-day retention on the web logs, their regional
-`.local` copy, the AI worker and the Google trigger when enabled. Applying this
-policy makes older events eligible for deletion without an archive. Export any
-history you need before applying.
+### What happens if the browser misses a reply?
 
-AWS Budgets emails `keith.chen.dev@gmail.com` directly when actual monthly
-CloudWatch costs exceed **$1 USD** across the account. The alert uses billing
-data, which can lag usage. It does not cap spending. Batching reduces log
-ingestion while preserving the same custom metric series.
+The most useful question I asked while building CatGPT was what a user would see if they lost their connection halfway through a meow. Redis Pub/Sub delivers live chunks, but it can't replay the ones the browser missed.
 
-## Registration links
+That changed the order of operations. The web app waits for Redis to confirm the subscription before sending a job to SQS. The worker saves the complete reply in D1 before publishing the first chunk. If the stream breaks, reopening the chat brings back the full reply.
 
-The public [privacy policy](https://catgpt.stream/privacy) and
-[terms of use](https://catgpt.stream/terms) are served by Express before
-authentication. Cognito displays both links during registration. They are
-configured directly on the web app client outside Terraform. If the client
-is replaced, register both documents again with the Cognito CreateTerms API
-using the language key `cognito:default`.
+### SQS retries and the dead-letter queue
 
-## Google sign-in and account linking
+A retry could generate a completely different meow for the same message. I give each reply an ID derived from the original message ID so the worker can recognize a reply it already saved. After five unsuccessful receives, SQS moves the job to a dead-letter queue where I can investigate it.
 
-Register a Google web OAuth client with the Cognito domain from
-`terraform -chdir=terraform output -json auth_environment` as its JavaScript
-origin and that domain plus `/oauth2/idpresponse` as its redirect URI.
-Set `TF_VAR_google_client_id` and `TF_VAR_google_client_secret` for every
-Terraform run that manages Google login. Omitting both disables it.
-Protect Terraform state and plans because they contain the secret.
-Run `npm run build:oauth` to package the Google account linking trigger as `link-google.zip`.
+### Deleting a long conversation
 
-On first Google sign-in the pre-sign-up Lambda looks up the email in this
-email-based pool. It links matching verified Gmail addresses only for enabled,
-confirmed native accounts. Existing non-Gmail matches must use their original
-login. New verified addresses can register normally. Previously created
-separate profiles are not merged.
+I wanted a chat to disappear as soon as someone confirmed deletion. The API timestamps one chat row. The database views immediately hide the chat and its messages, so the user can move on without waiting for every message to be updated.
 
-Run `node --test test/link-google.test.js`. In staging, record a confirmed
-Gmail user's Cognito sub, sign out, then use Google with the same address.
-Check that the sub is unchanged and both login methods still work.
+At midnight UTC, EventBridge invokes a Lambda that copies each deleted chat’s timestamp to messages that still need it. Running it twice leaves existing timestamps alone. This is a soft delete, so the rows remain in D1.
 
-## AI request queue
+### Knowing when a scheduled job fails
 
-After saving an owned user message, the API subscribes to the Redis channel
-named by the saved UUID. It waits up to 10 seconds for acknowledgment.
-Only after acknowledgment does it send
-`{"message":"Hello","message_id":"<saved-message-uuid>"}` to SQS.
-The API returns a 201 `application/x-ndjson` stream. The first
-line is the saved user row. The worker publishes JSON events such as
-`{"type":"chunk","message":"Meow"}` and a final `{"type":"done"}`.
-Express forwards chunks as `{"chunk":"Meow"}`, unsubscribes on completion,
-forwards the done event and ends the response. A 60-second deadline starts
-at queue submission. A timeout or Redis error reports `stream_failed`.
-The browser disconnects on the next send or chat change.
-Pub/Sub cannot replay chunks missed during a disconnect.
-Set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` locally.
-If delivery fails, the saved message includes `reply_status: "queue_failed"`.
-Terraform sets `AI_QUEUE_URL` for the web function.
-For local submissions, run `terraform -chdir=terraform output -json sqs_environment`
-after applying Terraform. Copy `AI_QUEUE_URL` and `AWS_REGION` into the root
-`.env` and use AWS credentials with `sqs:SendMessage` access to the queue.
+For a job that runs once a day, waiting for several failures could leave me unaware of a problem for days. I configured CloudWatch to alert through SNS on a single cleanup execution error. I also track how many messages the worker marks on each successful run. A count of zero tells me it ran and found nothing to do. A missing run is a separate problem that the error alarm can't detect.
 
-`npm run build:messages-cleanup` packages `triggers/messages-cleanup.mjs` in `messages-cleanup.zip`. EventBridge runs it daily at midnight UTC. It copies each deleted chat’s deletion timestamp to messages whose `date_deleted` is still null. All rows are retained.
+## ✨ Final thoughts
 
-`npm run build:ai-worker` packages `triggers/ai.mjs` and the Cloudflare and Upstash Redis SDKs in `ai.zip`. Terraform enables
-SQS polling by default. Set `ai_worker_enabled = false` to pause it.
-The worker generates one meow, a sentence, a paragraph, multiple paragraphs,
-or a bulleted or numbered list. It saves the assistant reply with ID
-`assistant:<user-message-uuid>` before publishing up to 32 chunks.
-Duplicate jobs skip saved replies. If streaming fails, reopening the chat
-retrieves the full reply from D1. Jobs that repeatedly fail before saving
-move to the dead-letter queue after five receives.
+The feature I learned the most from was reopening a chat. It looks simple on screen, but it depends on saving the reply at the right time, handling retries safely, and checking who owns the conversation. I now think about what a user can recover after a failure while I'm designing the request itself.
 
+## 🚀 Possible next steps
 
-## Next to Implement
-- redis caching chat messages as html using lpush approach
-- server rendering html intstead of js
+- Alert if the midnight cleanup never runs or if a message lands in the dead-letter queue.
+- Build a CloudWatch dashboard for reply latency, stream failures, queue depth and daily cleanup counts.
+- Add a GitHub Actions workflow to run tests and review Terraform plans before deployment.
+- Measure whether server-rendering the first chat page or caching recent messages in Redis improves load time over the current browser prefetching.

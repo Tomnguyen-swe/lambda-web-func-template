@@ -1,3 +1,4 @@
+import { chatTitle } from '../chats/title.js';
 import { translateMeows } from '../lib/translate.js';
 import { attempt } from '../lib/https.js';
 
@@ -9,6 +10,22 @@ export class MessageView {
   #thread = get('thread');
 
   bindMessageEvents({ submit, chooseExample }) {
+    // Only a user gesture should dismiss the keyboard, never a streamed reply.
+    let start;
+    this.#thread.addEventListener('touchstart', event => {
+      start = event.touches.length === 1 && document.activeElement === this.#prompt &&
+        matchMedia('(max-width:760px)').matches ? event.touches[0] : null;
+    }, { passive: true });
+    this.#thread.addEventListener('touchmove', event => {
+      if (!start || event.touches.length !== 1) return;
+      const touch = event.touches[0];
+      const dy = start.clientY - touch.clientY;
+      const dx = Math.abs(touch.clientX - start.clientX);
+      if (Math.max(dx, Math.abs(dy)) < 8) return;
+      start = null;
+      if (dy > dx) this.#prompt.blur();
+    }, { passive: true });
+
     const latest = get('scroll-latest');
     const updateArrow = () => { latest.hidden = nearBottom(this.#thread); };
     this.#thread.addEventListener('scroll', updateArrow, { passive: true });
@@ -47,7 +64,7 @@ export class MessageView {
   }
 
   renderChatTitle(chat) {
-    get('title').textContent = chat?.name ?? 'New chat';
+    get('title').textContent = chatTitle(chat);
   }
 
   renderMessage({ role, message: text }) {

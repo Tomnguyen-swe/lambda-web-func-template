@@ -619,3 +619,45 @@ test('renaming updates the active title and search without reloading messages', 
   assert.equal(chat.name, 'Cat notes');
   assert.equal(thread.title, 'Cat notes');
 });
+
+test('chat titles stop at a word boundary without adding dots', async () => {
+  const { chatTitle } = await import('../src/frontend/src/chats/title.js');
+  assert.equal(chatTitle(null), 'New chat');
+  assert.equal(chatTitle({ name: 'Short' }), 'Short');
+  assert.equal(chatTitle({ name: 'Tell me about orange cats' }), 'Tell me about orange');
+  assert.equal(chatTitle({ name: 'Tell me about oranges today' }), 'Tell me about');
+  assert.equal(chatTitle({ name: 'Supercalifragilisticexpialidocious today' }), 'Supercalifragilisticexpialidocious');
+  assert.equal(chatTitle({ name: '1234567890123456789🐈‍⬛more' }), '1234567890123456789🐈‍⬛');
+});
+
+test('only a mobile scroll toward newer messages dismisses the composer keyboard', t => {
+  mockBrowser(t);
+  const thread = new EventTarget();
+  const prompt = { blur: t.mock.fn() };
+  const mobile = { matches: true };
+  document.activeElement = prompt;
+  document.getElementById = id => ({ thread, prompt })[id] ?? {};
+  document.querySelectorAll = () => [];
+  globalThis.matchMedia = () => mobile;
+  globalThis.ResizeObserver = class { observe() {} };
+  t.after(() => {
+    delete globalThis.matchMedia;
+    delete globalThis.ResizeObserver;
+  });
+  new MessageView().bindMessageEvents({});
+  function swipe(x, y) {
+    for (const [event, clientX, clientY] of [['touchstart', 100, 100], ['touchmove', x, y]]) {
+      thread.dispatchEvent(Object.assign(new Event(event), { touches: [{ clientX, clientY }] }));
+    }
+  }
+  thread.dispatchEvent(new Event('scroll'));
+  swipe(100, 140);
+  swipe(180, 90);
+  swipe(100, 98);
+  mobile.matches = false;
+  swipe(100, 60);
+  assert.equal(prompt.blur.mock.callCount(), 0);
+  mobile.matches = true;
+  swipe(100, 60);
+  assert.equal(prompt.blur.mock.callCount(), 1);
+});

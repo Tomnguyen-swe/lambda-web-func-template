@@ -1,3 +1,4 @@
+import { chatTitle } from './title.js';
 import { createChatPrefetcher } from './prefetch.js';
 
 const get = id => document.getElementById(id);
@@ -119,7 +120,8 @@ export class ChatView {
       const item = document.createElement('div');
       item.className = 'item';
       const link = document.createElement('button');
-      link.textContent = link.title = chat.name ?? 'New chat';
+      link.title = chat.name ?? 'New chat';
+      link.textContent = chatTitle(chat);
       link.setAttribute('aria-current', String(current === chat));
       link.onclick = () => select(chat);
       link.onpointerenter = event => {

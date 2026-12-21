@@ -40,3 +40,9 @@ flows:
       - {resource: aws_cloudwatch.catgpt_metrics, detail: Track durations and counts from logs}
       - {resource: aws_cloudwatch_metric_alarm.errors, detail: Evaluate native web 5xx and Lambda errors separately}
       - {resource: aws_sns_topic.alerts, detail: Email the confirmed subscriber on alarm}
+  cleanup:
+    description: Nightly message cleanup
+    steps:
+      - {resource: aws_cloudwatch_event_rule.midnight_utc, detail: EventBridge runs daily at midnight UTC}
+      - {resource: aws_lambda_function.messages_cleanup, detail: Messages cleanup Lambda updates D1}
+      - {resource: tv_aws_database.cloudflare_d1, detail: Messages inherit the chat deletion timestamp}

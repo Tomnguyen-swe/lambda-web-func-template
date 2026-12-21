@@ -25,7 +25,7 @@ nav { overflow:auto; flex:1 }
 nav p { padding:8px 12px; color:var(--muted) }
 .item { position:relative }
 .item button:first-child { width:100%; display:block; text-align:left; padding:10px 38px 10px 12px }
-.item button:first-child,header strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.item button:first-child,header strong { overflow:hidden; white-space:nowrap }
 .chat-options { position:absolute; inset:0 0 0 auto; width:38px; letter-spacing:1px; color:var(--muted) }
 #chat-actions { inset:auto; margin:0; width:156px; padding:5px; border-radius:14px; border:1px solid var(--line); background:var(--paper); color:var(--ink); box-shadow:0 6px 24px #0002 }
 #chat-actions button { width:100%; justify-content:flex-start; min-height:44px }
@@ -105,6 +105,7 @@ article p { margin:0; white-space:pre-wrap }
   #account { width:calc(min(84vw,300px) - 24px) }
   header { padding:0 12px }
   #dock { padding-bottom:4vh }
+  .active #dock { padding-bottom:max(18px,calc(env(safe-area-inset-bottom,0px) + 6px)) }
   #suggestions { gap:6px }
 }
 
