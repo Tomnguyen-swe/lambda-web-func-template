@@ -19,7 +19,7 @@ Object.assign(process.env, {
 const { cloudflare } = await import("../src/lib/cloudflare.ts");
 const { chats } = await import("../src/middleware/chats.ts");
 
-const { redis } = await import("../src/lib/redis.ts");
+const { redis } = await import("../src/models/redis-ai-response-subscriber.ts");
 const { messages } = await import("../src/middleware/messages.ts");
 
 const { startRequestLog, sendError } = await import("../src/lib/request-log.ts");
@@ -317,7 +317,7 @@ for (const [method, path, status] of [
   ["GET", "/messages", 400],
   ["GET", "/messages/1", 404],
   ["POST", "/messages", 400],
-  ["PUT", "/messages/1", 501],
+  ["PUT", "/messages/1", 404],
 ]) {
   test(`${method} ${path} returns ${status}`, async () => {
     assert.equal((await request(method, path)).status, status);

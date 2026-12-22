@@ -4,7 +4,7 @@
   "type": "module",
   "main": "src/index.ts",
   "scripts": {
-    "dev": "NODE_ENV=development node --env-file-if-exists=.env --watch-path=src/index.ts --watch-path=src/middleware --watch-path=.env src/index.ts",
+    "dev": "NODE_ENV=development node --env-file-if-exists=.env --watch-path=src/index.ts --watch-path=src/middleware --watch-path=src/models --watch-path=.env src/index.ts",
     "start": "NODE_ENV=production node --env-file-if-exists=.env src/index.ts",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit false --rewriteRelativeImportExtensions && rm -f prod.tmp.zip && node -e \"const fs=require('node:fs'), {type,dependencies}=require('./package.json'); fs.writeFileSync('dist/package.json',JSON.stringify({type,dependencies,main:'src/index.js',scripts:{start:'node src/index.js'}})); for(const dir of ['src/frontend','src/public']) fs.cpSync(dir,'dist/'+dir,{recursive:true}); for(const [dir,pkg] of Object.entries(require('./package-lock.json').packages)) if(dir && !pkg.dev && (!pkg.optional || fs.existsSync(dir))) fs.cpSync(dir,'dist/'+dir,{recursive:true})\" && cd dist && TZ=UTC find . -type f -exec touch -t 200001010000 {} + && find . -type f | LC_ALL=C sort | TZ=UTC zip -Xq ../prod.tmp.zip -@ && cd .. && mv prod.tmp.zip prod.zip && rm -rf dist",
