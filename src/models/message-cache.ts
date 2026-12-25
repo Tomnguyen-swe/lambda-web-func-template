@@ -1,8 +1,8 @@
-import { messageKey, messageLimit } from "../../triggers/message-cache.mjs";
+import { messageKey, messageLimit } from "../../shared/message-cache.mjs";
 import { Redis } from "@upstash/redis";
-import { emitCount } from "../../triggers/metrics.mjs";
+import { emitCount } from "../../shared/metrics.mjs";
 import { page } from "../lib/cursor.ts";
-import { attempt } from "../lib/https.ts";
+import { attempt } from "../../shared/https.ts";
 
 // Cache requests can time out quickly without interrupting Pub/Sub.
 export const cacheRedis = Redis.fromEnv({

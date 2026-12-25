@@ -1,4 +1,4 @@
-import { startTimer } from "../triggers/metrics.mjs";
+import { startTimer } from "../shared/metrics.mjs";
 import express, {
   type Express,
   type NextFunction,

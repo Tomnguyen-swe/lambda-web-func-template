@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { measure } from "../triggers/metrics.mjs";
+import { measure } from "../shared/metrics.mjs";
 
 test("CloudWatch events record timings and failures without payloads", async t => {
   const events = [];

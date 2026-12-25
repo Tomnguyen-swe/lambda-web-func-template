@@ -79,7 +79,7 @@ resource "aws_lambda_function" "ai" {
   function_name    = "${var.function_name}-ai"
   role             = aws_iam_role.ai.arn
   runtime          = "nodejs24.x"
-  handler          = "ai.handler"
+  handler          = "triggers/ai.handler"
   filename         = var.package_path
   source_code_hash = filebase64sha256(var.package_path)
   timeout          = local.ai_timeout

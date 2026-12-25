@@ -1,5 +1,5 @@
 import Cloudflare from "cloudflare";
-import { emitCount, measure } from "./metrics.mjs";
+import { emitCount, measure } from "../shared/metrics.mjs";
 
 const cloudflare = new Cloudflare({
   apiToken: process.env.CLOUDFLARE_API_TOKEN,

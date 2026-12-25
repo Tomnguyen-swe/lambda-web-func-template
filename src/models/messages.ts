@@ -1,6 +1,6 @@
-import { messageLimit, returningMessage } from "../../triggers/message-cache.mjs";
+import { messageLimit, returningMessage } from "../../shared/message-cache.mjs";
 import { randomUUID } from "node:crypto";
-import { query } from "../lib/cloudflare.ts";
+import { query } from "../../shared/cloudflare.ts";
 import { page } from "../lib/cursor.ts";
 import { MessageCache } from "./message-cache.ts";
 

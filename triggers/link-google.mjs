@@ -1,4 +1,4 @@
-import { measure } from "./metrics.mjs";
+import { measure } from "../shared/metrics.mjs";
 import { CognitoIdentityProvider } from "@aws-sdk/client-cognito-identity-provider";
 
 // Reuse the runtime-provided SDK client across warm invocations.

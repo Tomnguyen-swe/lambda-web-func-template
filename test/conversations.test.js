@@ -16,7 +16,7 @@ Object.assign(process.env, {
   CLOUDFLARE_ID: "account",
   CLOUDFLARE_D1_DB_ID: "database",
 });
-const { cloudflare } = await import("../src/lib/cloudflare.ts");
+const { cloudflare } = await import("../shared/cloudflare.ts");
 const { chats } = await import("../src/middleware/chats.ts");
 
 const { redis } = await import("../src/models/redis-ai-response-subscriber.ts");

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { attempt, https, HttpError } from "../src/lib/https.ts";
+import { attempt, https, HttpError } from "../shared/https.ts";
 
 test("attempt preserves values and normalizes errors", async () => {
   assert.deepEqual(await attempt(async () => false), [false, null]);

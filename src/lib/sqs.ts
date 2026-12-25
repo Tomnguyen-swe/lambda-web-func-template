@@ -1,5 +1,5 @@
-import { measure } from "../../triggers/metrics.mjs";
-import { attempt } from "./https.ts";
+import { measure } from "../../shared/metrics.mjs";
+import { attempt } from "../../shared/https.ts";
 import { SendMessageCommand, SQSClient } from "@aws-sdk/client-sqs";
 
 const sqs = new SQSClient({});

@@ -1,11 +1,11 @@
-import { messageKey, messageLimit, returningMessage } from "./message-cache.mjs";
-import { emitCount, emitMetric, measure, startTimer } from "./metrics.mjs";
+import { messageKey, messageLimit, returningMessage } from "../shared/message-cache.mjs";
+import { emitCount, emitMetric, measure, startTimer } from "../shared/metrics.mjs";
 import Cloudflare from "cloudflare";
 import { Redis } from "@upstash/redis";
 import { randomInt } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 
-// Match src/lib/https.ts in the standalone Lambda package.
+// Match shared/https.ts in the standalone Lambda package.
 async function attempt(run) {
   try {
     return [await run(), null];

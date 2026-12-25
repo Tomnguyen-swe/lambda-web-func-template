@@ -265,7 +265,7 @@ For local submissions, run `terraform -chdir=terraform output -json sqs_environm
 after applying Terraform. Copy `AI_QUEUE_URL` and `AWS_REGION` into the root
 `.env` and use AWS credentials with `sqs:SendMessage` access to the queue.
 
-`npm run build:ai-worker` packages `triggers/ai.mjs` and the Cloudflare and Upstash Redis SDKs in `ai.zip`. Terraform enables
+`npm run build:ai-worker` packages `triggers/ai.mjs`, `shared/metrics.mjs`, `shared/message-cache.mjs` and the Cloudflare and Upstash Redis SDKs in `ai.zip`. Terraform enables
 SQS polling by default. Set `ai_worker_enabled = false` to pause it.
 The worker generates one meow, a sentence, a paragraph, multiple paragraphs,
 or a bulleted or numbered list. It saves the assistant reply with ID

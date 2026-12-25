@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { query } from "../lib/cloudflare.ts";
+import { query } from "../../shared/cloudflare.ts";
 
 export class ChatModel {
   static getChats(userId: string, search: string, cursor: string[], limit: number) {

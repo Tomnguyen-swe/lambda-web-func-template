@@ -1,5 +1,5 @@
-import { startTimer } from "../../triggers/metrics.mjs";
-import { attempt } from "../lib/https.ts";
+import { startTimer } from "../../shared/metrics.mjs";
+import { attempt } from "../../shared/https.ts";
 import { Redis } from "@upstash/redis";
 
 const { UPSTASH_REDIS_REST_URL: url, UPSTASH_REDIS_REST_TOKEN: token } = process.env;

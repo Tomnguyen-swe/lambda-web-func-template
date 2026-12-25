@@ -1,5 +1,5 @@
 import { recordFailure } from "../lib/request-log.ts";
-import { https, HttpError } from "../lib/https.ts";
+import { https, HttpError } from "../../shared/https.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { Router, type Request } from "express";
 import { verifyAccessToken } from "../lib/verification.ts";

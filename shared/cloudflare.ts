@@ -1,4 +1,4 @@
-import { measure } from "../../triggers/metrics.mjs";
+import { measure } from "./metrics.mjs";
 import { attempt } from "./https.ts";
 import Cloudflare from "cloudflare";
 

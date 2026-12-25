@@ -30,7 +30,7 @@ resource "aws_lambda_function" "link" {
   function_name    = "${var.function_name}-link-google"
   role             = aws_iam_role.link.arn
   runtime          = "nodejs24.x"
-  handler          = "link-google.handler"
+  handler          = "triggers/link-google.handler"
   filename         = var.package_path
   source_code_hash = filebase64sha256(var.package_path)
   timeout          = 10

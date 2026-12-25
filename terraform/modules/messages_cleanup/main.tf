@@ -31,7 +31,7 @@ resource "aws_lambda_function" "worker" {
   function_name    = "${var.function_name}-messages-cleanup"
   role             = aws_iam_role.worker.arn
   runtime          = "nodejs24.x"
-  handler          = "messages-cleanup.handler"
+  handler          = "triggers/messages-cleanup.handler"
   filename         = var.package_path
   source_code_hash = filebase64sha256(var.package_path)
   timeout          = 60
