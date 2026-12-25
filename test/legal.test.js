@@ -1,3 +1,4 @@
+import { configureSecurityHeaders } from '../src/lib/security-headers.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -5,14 +6,26 @@ import express from 'express';
 import { legal } from '../src/middleware/legal.ts';
 
 test('policy documents and app icons are public while chat routes require login', async t => {
+  process.env.APP_ORIGIN = 'http://localhost:3000';
   const app = express();
+  configureSecurityHeaders(app);
   app.use(legal);
   app.use(express.static('src/public', { index: false }));
   app.use((_req, res) => res.sendStatus(401));
   const server = app.listen(0, '127.0.0.1');
   t.after(() => server.close());
   await once(server, 'listening');
-  const get = path => fetch('http://127.0.0.1:' + server.address().port + path);
+  const get = async path => {
+    const response = await fetch('http://127.0.0.1:' + server.address().port + path);
+    assert.equal(response.headers.has('x-powered-by'), false);
+    assert.equal(response.headers.has('strict-transport-security'), false);
+    assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(response.headers.get('x-frame-options'), 'DENY');
+    assert.equal(response.headers.get('referrer-policy'), 'same-origin');
+    assert.equal(response.headers.get('cross-origin-resource-policy'), 'same-origin');
+    assert.equal(response.headers.get('permissions-policy'), 'camera=(), microphone=(), geolocation=()');
+    return response;
+  };
   for (const path of ['/privacy', '/terms']) {
     const response = await get(path);
     assert.equal(response.status, 200);

@@ -8,6 +8,7 @@ import express, {
 } from "express";
 
 import { auth, chatPath } from "./middleware/auth.ts";
+import { configureSecurityHeaders } from "./lib/security-headers.ts";
 import { startRequestLog, sendError } from "./lib/request-log.ts";
 import { legal } from "./middleware/legal.ts";
 import { chats } from "./middleware/chats.ts";
@@ -16,6 +17,7 @@ import { messages } from "./middleware/messages.ts";
 type HealthResponse = { status: "ok" };
 
 const app: Express = express();
+configureSecurityHeaders(app);
 const [host, port] = process.env.AWS_LAMBDA_HTTP_ENDPOINT?.split(":") ?? [
   process.env.HOST || "127.0.0.1",
   process.env.PORT || "3000",

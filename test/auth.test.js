@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { configureSecurityHeaders } from '../src/lib/security-headers.ts';
 import assert from 'node:assert/strict';
 import { IncomingMessage, ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
@@ -12,6 +15,7 @@ Object.assign(process.env, {
 });
 const { auth } = await import('../src/middleware/auth.ts');
 const app = express();
+configureSecurityHeaders(app);
 app.use(auth);
 
 function request(url, cookie) {
@@ -68,5 +72,22 @@ test('profile returns the synced Google picture regardless of login method and i
     const profile = json.mock.calls.at(-1).arguments[0];
     assert.equal(profile.name, 'Cat');
     assert.equal(profile.picture, picture === photo ? photo : undefined);
+  }
+});
+
+test('HTTPS redirects and API errors share the browser security policy', async () => {
+  const html = readFileSync(new URL('../src/frontend/index.html', import.meta.url), 'utf8');
+  const script = html.match(/<script>(.*?)<\/script>/s)[1];
+  const hash = createHash('sha256').update(script).digest('base64');
+  for (const path of ['/', '/api/v1/chats']) {
+    const res = await request(path);
+    assert.equal(res.getHeader('x-powered-by'), undefined);
+    assert.equal(res.getHeader('strict-transport-security'), 'max-age=31536000');
+    const policy = res.getHeader('content-security-policy');
+    assert.ok(policy.includes(`script-src 'self' 'sha256-${hash}'`));
+    assert.match(policy, /frame-ancestors 'none'/);
+    assert.match(policy, /object-src 'none'/);
+    assert.ok(policy.includes("form-action 'self' https://auth.example.com"));
+    assert.ok(policy.includes("img-src 'self' https://*.googleusercontent.com"));
   }
 });

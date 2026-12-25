@@ -108,8 +108,6 @@ auth.use(async (req, res, next) => {
     const user = await verifyAccessToken(cookie(req, session));
     if (user) {
       res.locals.userId = user.id;
-      // Preserve Origin on same-origin form POSTs without sharing the URL across origins.
-      res.set("Referrer-Policy", "same-origin");
       return next();
     }
   } catch (error) {

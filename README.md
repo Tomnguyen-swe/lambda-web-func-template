@@ -33,6 +33,22 @@ A completed turn normally requires **two D1 requests**. Each Lambda issues one i
 
 ## Message caching and pagination
 
+### First-page prefetching
+
+CatGPT prefetches **only the newest 30 messages** of a conversation. The goal is to finish the read before the user selects a chat. Older pages load on demand when the user scrolls up.
+
+The [browser prefetcher](src/frontend/src/chats/prefetch.js) queues up to three recent conversations, excluding the active chat. It starts one background request at a time during idle periods. Hovering over a sidebar entry for 150 ms moves it to the front of the queue. Prefetching pauses when the page is hidden or offline and skips scheduling when the browser reports data saver mode.
+
+| Layer | Read policy | Miss or failure |
+| --- | --- | --- |
+| [Browser memory](src/frontend/src/messages/model.js) | Retain up to 20 conversations with a five-minute freshness window. Share an in-flight prefetch with a foreground navigation. | Request the first page from Express. |
+| [Redis list](src/models/message-cache.ts) | Use `LRANGE key 0 29` only for the first page. Validate ownership, chat ID and message continuity. | Fetch the page from D1 and populate Redis on a miss. Bypass the cache on Redis errors. |
+| [D1](src/models/messages.ts) | Serve first-page fallbacks and all older pages. Fetch one extra row to detect another page. | Report a database error to the client. |
+
+**Example across sessions.** A user sends a message on Monday. After persisting the reply, the worker adds both messages to Redis and renews the seven-day TTL. On Tuesday, a fresh browser session has no in-memory history. An idle prefetch calls Express, which can serve a complete Redis list with zero D1 reads. If the user clicks while that request is running, the browser reuses it. If it has already completed, the browser renders the fresh page from memory without another request.
+
+Prefetch hits never extend Redis expiration. After seven days without a write, the next prefetch can repopulate Redis from one D1 query. A sidebar prefetch can therefore start a new seven-day window on a miss, even if the user never opens that conversation.
+
 ### Bounded Redis lists with write-based expiration
 
 Each key `messages:v2:<userId>:<chatId>` stores up to **30 individual messages**, newest first. The worker executes the following commands in a Redis transaction for each contiguous user and assistant pair.
@@ -49,16 +65,6 @@ EXEC
 ```
 
 The worker cancels any in-flight fill and removes matching rows that a prefetch may have already loaded from D1. Both writers serialize fields in the same order because `LREM` compares bytes. `LPUSH` places the assistant at index 0 and the user at index 1. A full list grows from 30 to 32 entries before `LTRIM` removes the oldest two. Redis executes the commands without interleaving other clients’ requests. The seven-day TTL applies to the entire key and resets on each successful pair write. Cache hits leave it unchanged, including hits from background prefetches.
-
-### Read path and cache completeness
-
-| Layer | Read policy | Miss or failure |
-| --- | --- | --- |
-| [Browser memory](src/frontend/src/messages/model.js) | Retain up to 20 conversations with a five-minute freshness window. Share an in-flight prefetch with a foreground navigation. | Request the first page from Express. |
-| [Redis list](src/models/message-cache.ts) | Use `LRANGE key 0 29` only for the first page. Validate ownership, chat ID and message continuity. | Fetch the page from D1 and populate Redis on a miss. Bypass the cache on Redis errors. |
-| [D1](src/models/messages.ts) | Serve first-page fallbacks and all older pages. Fetch one extra row to detect another page. | Report a database error to the client. |
-
-The [browser prefetcher](src/frontend/src/chats/prefetch.js) schedules first-page reads for up to three recent conversations during idle time and prioritizes mouse hover. Selecting a conversation reuses any pending request. Older messages load on demand as the user scrolls.
 
 ### Cache-aside population on first-page misses
 
