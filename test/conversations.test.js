@@ -20,12 +20,33 @@ const { cloudflare } = await import("../shared/cloudflare.ts");
 const { chats } = await import("../src/middleware/chats.ts");
 
 const { redis } = await import("../src/models/redis-ai-response-subscriber.ts");
-const { cacheRedis } = await import("../src/models/message-cache.ts");
+const { cacheRedis, MessageCache } = await import("../src/models/message-cache.ts");
 
 const entries = new Map();
 test.beforeEach(t => {
   entries.clear();
-  t.mock.method(cacheRedis, "del", async key => Number(entries.delete(key)));
+  t.mock.method(cacheRedis, "set", async (key, value) => {
+    if (entries.has(key)) return null;
+    entries.set(key, value);
+    return "OK";
+  });
+  t.mock.method(cacheRedis, "del", async (...keys) => keys.filter(key => entries.delete(key)).length);
+  t.mock.method(cacheRedis, "multi", () => {
+    const tx = {
+      del(key) { entries.delete(key); return tx; },
+      rpush(key, item) { entries.set(key, [item]); return tx; },
+      rpushx(key, ...items) { entries.get(key)?.push(...items); return tx; },
+      lpop(key) { entries.get(key)?.shift(); return tx; },
+      expire(key, seconds) { tx.ttl = seconds; return tx; },
+      rename(from, to) {
+        if (entries.has(from)) entries.set(to, entries.get(from));
+        entries.delete(from);
+        return tx;
+      },
+      async exec() { return []; },
+    };
+    return tx;
+  });
   t.mock.method(cacheRedis, "lrange", async key => entries.get(key) ?? []);
 });
 
@@ -393,15 +414,16 @@ test("first-page hits skip D1, preserve cursors and respect ownership and deleti
   for (let i = 0; i < 31; i++) insert.run(String(i));
   const path = "/messages?chat_id=chat";
   const first = (await request("GET", path)).body;
-  assert.equal(entries.size, 0);
-  const rows = first.data.map(row => ({
-    ...row, cursor_rowid: String(Number(row.id) + 1), previous_id: String(Number(row.id) - 1),
-  }));
-  entries.set("messages:v2:alice:chat", rows);
+  const rows = entries.get("messages:v2:alice:chat");
+  assert.equal(rows.length, 30);
+  assert.equal(rows.at(-1).previous_id, "0");
+  assert.equal(cacheRedis.multi.mock.calls.at(-1).result.ttl, 604800);
+  assert.equal("cursor_rowid" in first.data[0], false);
   assert.deepEqual((await request("GET", path)).body, first);
   assert.equal(cloudflare.d1.database.query.mock.callCount(), 1);
   assert.equal((await request("GET", path + "&cursor=" + first.next_cursor)).body.data.length, 1);
   assert.equal(cacheRedis.lrange.mock.callCount(), 2);
+  assert.equal(cacheRedis.multi.mock.callCount(), 2);
   assert.deepEqual((await request("GET", path, undefined, "bob")).body.data, []);
   await request("DELETE", "/chats/chat");
   assert.deepEqual((await request("GET", path)).body.data, []);
@@ -436,4 +458,51 @@ test("first-page reads fall back to D1 when Redis is unavailable", async t => {
   assert.equal((await request("GET", path)).body.data[0].id, "second");
   assert.equal(cloudflare.d1.database.query.mock.callCount(), 2);
   assert.deepEqual((await request("GET", path + "&user_id=alice", undefined, "bob")).body.data, []);
+});
+
+test("a canceled fill cannot overwrite a worker update or resurrect a deleted chat", async () => {
+  const key = "messages:v2:alice:chat";
+  const reader = new MessageCache("alice", "chat");
+  const other = new MessageCache("alice", "chat");
+  await reader.read();
+  await other.read();
+  await other.fill([{ id: "competing" }]);
+  assert.equal(entries.has(key), false);
+  entries.delete("fill:" + key);
+  entries.set(key, [{ id: "newer" }]);
+  await reader.fill([{ id: "stale" }]);
+  assert.deepEqual(entries.get(key), [{ id: "newer" }]);
+  const pending = new MessageCache("alice", "chat");
+  await pending.read();
+  await other.invalidate();
+  await pending.fill([{ id: "deleted" }]);
+  assert.equal(entries.has(key), false);
+});
+
+test("prefetch repairs an incomplete list using one D1 page and survives reservation failure", async t => {
+  const sql = setupDatabase(t);
+  sql.exec("INSERT INTO chats(id,user_id) VALUES ('chat','alice'); INSERT INTO messages(id,chat_id,message) VALUES ('1','chat','a'),('2','chat','b')");
+  const key = "messages:v2:alice:chat";
+  const path = "/messages?chat_id=chat";
+  entries.set(key, [{ id: "2", previous_id: "1", chat_id: "chat", user_id: "alice", cursor_rowid: "2" }]);
+  const first = (await request("GET", path)).body;
+  assert.deepEqual(entries.get(key).map(row => row.id), ["2", "1"]);
+  assert.deepEqual((await request("GET", path)).body, first);
+  assert.equal(cloudflare.d1.database.query.mock.callCount(), 1);
+  entries.clear();
+  cacheRedis.multi.mock.mockImplementationOnce(() => { throw new Error("offline"); });
+  assert.deepEqual((await request("GET", path)).body, first);
+});
+
+test("a rejected cache fill still returns the successful D1 page", async t => {
+  const sql = setupDatabase(t);
+  sql.exec("INSERT INTO chats(id,user_id) VALUES ('chat','alice'); INSERT INTO messages(id,chat_id,message) VALUES ('1','chat','saved')");
+  const fill = t.mock.method(MessageCache.prototype, "fill", async () => {
+    throw new Error("Redis unavailable");
+  });
+  const response = await request("GET", "/messages?chat_id=chat");
+  assert.equal(fill.mock.callCount(), 1);
+  assert.equal(response.status, 200);
+  assert.equal(response.body.data[0].message, "saved");
+  assert.equal(cloudflare.d1.database.query.mock.callCount(), 1);
 });

@@ -75,8 +75,17 @@ function setup(t, failure) {
     if (Array.isArray(body[0])) {
       transactions.push(body);
       return Response.json(body.map(([command, key, ...args]) => {
+        if (command === "del") {
+          assert.equal(key, "fill:messages:v2:alice:chat");
+          return { result: 1 };
+        }
         assert.equal(key, "messages:v2:alice:chat");
         switch (command) {
+          case "lrem": {
+            const index = list.findIndex(row => JSON.stringify(row) === args[1]);
+            if (index >= 0) list.splice(index, 1);
+            return { result: Number(index >= 0) };
+          }
           case "lpush":
             for (const item of args) list.unshift(JSON.parse(item));
             return { result: list.length };
@@ -167,7 +176,7 @@ test("warm turns prepend the persisted pair, trim to 30 and renew only that chat
   job.saved.previous_id = "30";
   event.Records[0].body = JSON.stringify(job);
   await handler(event);
-  assert.deepEqual(transactions.map(tx => tx.map(cmd => cmd[0])), [["lpush", "ltrim", "expire"]]);
+  assert.deepEqual(transactions.map(tx => tx.map(cmd => cmd[0])), [["del", "lrem", "lrem", "lpush", "ltrim", "expire"]]);
   assert.equal(queries.length, 1);
   assert.match(queries[0], /^INSERT INTO messages/);
   assert.equal(Number(transactions[0].at(-1)[2]), 604800);
@@ -175,4 +184,14 @@ test("warm turns prepend the persisted pair, trim to 30 and renew only that chat
   assert.equal(list.at(-1).id, "3");
   assert.equal(list[0].previous_id, job.saved.id);
   assert.deepEqual(list[1], { ...job.saved, user_id: "alice" });
+});
+
+test("a prefetched user row appears only once after the assistant write", async t => {
+  const { event, list, queries } = setup(t);
+  const { saved } = JSON.parse(event.Records[0].body);
+  const { id, message, role, chat_id, date_created, date_updated, cursor_rowid } = saved;
+  list.push({ id, message, role, chat_id, user_id: "alice", date_created, date_updated, cursor_rowid, previous_id: null });
+  await handler(event);
+  assert.deepEqual(list.map(row => row.id), ["assistant:" + id, id]);
+  assert.equal(queries.length, 1);
 });

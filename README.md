@@ -39,25 +39,32 @@ Each key `messages:v2:<userId>:<chatId>` stores up to **30 individual messages**
 
 ```redis
 MULTI
+DEL stagingKey
+LREM key 1 userRow
+LREM key 1 assistantRow
 LPUSH key userRow assistantRow
 LTRIM key 0 29
 EXPIRE key 604800
 EXEC
 ```
 
-`LPUSH` places the assistant at index 0 and the user at index 1. A full list grows from 30 to 32 entries before `LTRIM` removes the oldest two. Redis executes the commands without interleaving other clients’ requests. The seven-day TTL applies to the entire key and resets on each successful pair write. Reads and background prefetches leave it unchanged.
+The worker cancels any in-flight fill and removes matching rows that a prefetch may have already loaded from D1. Both writers serialize fields in the same order because `LREM` compares bytes. `LPUSH` places the assistant at index 0 and the user at index 1. A full list grows from 30 to 32 entries before `LTRIM` removes the oldest two. Redis executes the commands without interleaving other clients’ requests. The seven-day TTL applies to the entire key and resets on each successful pair write. Cache hits leave it unchanged, including hits from background prefetches.
 
 ### Read path and cache completeness
 
 | Layer | Read policy | Miss or failure |
 | --- | --- | --- |
 | [Browser memory](src/frontend/src/messages/model.js) | Retain up to 20 conversations with a five-minute freshness window. Share an in-flight prefetch with a foreground navigation. | Request the first page from Express. |
-| [Redis list](src/models/message-cache.ts) | Use `LRANGE key 0 29` only for the first page. Validate ownership, chat ID and message continuity. | Query D1 without populating Redis or renewing the TTL. |
+| [Redis list](src/models/message-cache.ts) | Use `LRANGE key 0 29` only for the first page. Validate ownership, chat ID and message continuity. | Fetch the page from D1 and populate Redis on a miss. Bypass the cache on Redis errors. |
 | [D1](src/models/messages.ts) | Serve first-page fallbacks and all older pages. Fetch one extra row to detect another page. | Report a database error to the client. |
 
 The [browser prefetcher](src/frontend/src/chats/prefetch.js) schedules first-page reads for up to three recent conversations during idle time and prioritizes mouse hover. Selecting a conversation reuses any pending request. Older messages load on demand as the user scrolls.
 
-**Cold-cache example.** Suppose a 100-message conversation expires from Redis. The next completed turn creates a list containing just two messages. The oldest cached row has a non-null `previous_id`, so the API knows earlier history exists and serves the first page from D1. Redis becomes usable once it holds 30 consecutive messages. A shorter conversation can be served immediately when its oldest cached row has no predecessor.
+### Cache-aside population on first-page misses
+
+When a conversation expires, the next prefetch or foreground read queries D1 once. Express uses the same result to return the page and populate Redis with up to 30 individual rows for seven days. The optional 31st row supplies the predecessor ID for the oldest cached message. A short list whose oldest row still has a predecessor, or a list with a gap, triggers the same repair path. Empty results and older pages bypass population.
+
+A short-lived per-conversation lease selects one reader to stage the fill before querying D1. Other readers can still fetch their own page. The worker and chat deletion both remove the staging key. Express uses `RPUSHX` and `RENAME` in a transaction so a canceled fill cannot recreate its staging list and overwrite a newer turn. A failed cache write still returns the D1 result to the browser.
 
 ### Keyset pagination
 

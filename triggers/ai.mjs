@@ -1,4 +1,4 @@
-import { messageKey, messageLimit, returningMessage } from "../shared/message-cache.mjs";
+import { cacheRow, fillKey, messageKey, messageLimit, messageTtl, returningMessage } from "../shared/message-cache.mjs";
 import { emitCount, emitMetric, measure, startTimer } from "../shared/metrics.mjs";
 import Cloudflare from "cloudflare";
 import { Redis } from "@upstash/redis";
@@ -97,25 +97,28 @@ export async function handler(event) {
   const [, cacheError] = await attempt(() => updateCache(key, job, reply));
   if (cacheError) {
     emitCount("MessageCache", "CacheError", 1);
-    await attempt(() => redis.del(key));
+    await attempt(() => redis.del(key, fillKey(key)));
   }
   await measure("RedisStream", () => stream(id, reply.message));
 }
-
-const ttlSeconds = 7 * 24 * 60 * 60;
 
 async function updateCache(key, job, reply) {
   const user = job.saved;
   if (!user || user.role !== "user" || user.chat_id !== reply.chat_id ||
       job.user_id !== reply.user_id || reply.previous_id !== user.id) {
     // Legacy jobs and interleaved turns cannot provide a contiguous pair.
-    return redis.del(key);
+    return redis.del(key, fillKey(key));
   }
-  // The reader detects missing history from the oldest row's previous_id.
+  // A concurrent prefetch may already contain either persisted row.
+  const prompt = cacheRow({ ...user, user_id: reply.user_id });
+  const response = cacheRow(reply);
   await redis.multi()
-    .lpush(key, { ...user, user_id: reply.user_id }, reply)
+    .del(fillKey(key))
+    .lrem(key, 1, prompt)
+    .lrem(key, 1, response)
+    .lpush(key, prompt, response)
     .ltrim(key, 0, messageLimit - 1)
-    .expire(key, ttlSeconds)
+    .expire(key, messageTtl)
     .exec();
 }
 

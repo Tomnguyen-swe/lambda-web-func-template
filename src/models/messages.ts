@@ -1,5 +1,7 @@
 import { messageLimit, returningMessage } from "../../shared/message-cache.mjs";
 import { randomUUID } from "node:crypto";
+import { attempt } from "../../shared/https.ts";
+import { emitCount } from "../../shared/metrics.mjs";
 import { query } from "../../shared/cloudflare.ts";
 import { page } from "../lib/cursor.ts";
 import { MessageCache } from "./message-cache.ts";
@@ -7,8 +9,9 @@ import { MessageCache } from "./message-cache.ts";
 export class MessageModel {
   static async getMessages(userId: string, chatId: string, cursor: string[]) {
     const limit = messageLimit;
-    if (!cursor.length) {
-      const cached = await new MessageCache(userId, chatId).read();
+    const cache = cursor.length ? null : new MessageCache(userId, chatId);
+    if (cache) {
+      const cached = await cache.read();
       if (cached) return [cached, null] as const;
     }
 
@@ -22,6 +25,13 @@ export class MessageModel {
        ORDER BY m.date_created DESC, m.rowid DESC LIMIT ?`,
       [userId, chatId, ...cursor, String(limit + 1)],
     );
+    if (cache) {
+      // Empty rows also release the reservation after a failed D1 query.
+      const [, fillError] = await attempt(() => cache.fill(rows ?? []));
+      if (fillError && !/no such key/i.test(fillError.message)) {
+        emitCount("MessageCache", "CacheError", 1);
+      }
+    }
     if (error) return [null, error] as const;
 
     const result = page(rows, "messages", limit);
