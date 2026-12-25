@@ -1,4 +1,5 @@
-import { emitMetric, measure, startTimer } from "./metrics.mjs";
+import { messageKey, messageLimit, returningMessage } from "./message-cache.mjs";
+import { emitCount, emitMetric, measure, startTimer } from "./metrics.mjs";
 import Cloudflare from "cloudflare";
 import { Redis } from "@upstash/redis";
 import { randomInt } from "node:crypto";
@@ -61,7 +62,8 @@ export async function handler(event) {
   if (event.Records?.length !== 1) throw new Error("Expected one SQS record");
   const [job, parseError] = await attempt(() => JSON.parse(event.Records[0].body));
   if (parseError) throw parseError;
-  const { message, message_id: id } = job ?? {};
+  // Accept older jobs queued before persisted rows were included.
+  const { message, id } = job?.saved ?? { message: job?.message, id: job?.message_id };
   if (
     ![message, id].every((value) => typeof value === "string" && value.trim())
   ) {
@@ -78,7 +80,8 @@ export async function handler(event) {
       sql: `INSERT INTO messages (id, message, role, chat_id)
             SELECT ?, ?, 'assistant', chat_id FROM vw_messages
             WHERE id = ? AND role = 'user' AND message = ?
-            ON CONFLICT(id) DO NOTHING RETURNING message`,
+            ON CONFLICT(id) DO NOTHING ${returningMessage},
+            (SELECT user_id FROM chats WHERE chats.id = messages.chat_id) AS user_id`,
       params: [`assistant:${id}`, text, id, message],
     });
     const result = page.result?.[0];
@@ -87,11 +90,33 @@ export async function handler(event) {
     }
     return result.results;
   });
-  // Deleted chats and duplicate jobs have nothing new to stream.
   const [reply] = replies;
+  // Deleted chats and duplicate deliveries produced no new row.
   if (!reply) return;
-
+  const key = messageKey(reply.user_id, reply.chat_id);
+  const [, cacheError] = await attempt(() => updateCache(key, job, reply));
+  if (cacheError) {
+    emitCount("MessageCache", "CacheError", 1);
+    await attempt(() => redis.del(key));
+  }
   await measure("RedisStream", () => stream(id, reply.message));
+}
+
+const ttlSeconds = 7 * 24 * 60 * 60;
+
+async function updateCache(key, job, reply) {
+  const user = job.saved;
+  if (!user || user.role !== "user" || user.chat_id !== reply.chat_id ||
+      job.user_id !== reply.user_id || reply.previous_id !== user.id) {
+    // Legacy jobs and interleaved turns cannot provide a contiguous pair.
+    return redis.del(key);
+  }
+  // The reader detects missing history from the oldest row's previous_id.
+  await redis.multi()
+    .lpush(key, { ...user, user_id: reply.user_id }, reply)
+    .ltrim(key, 0, messageLimit - 1)
+    .expire(key, ttlSeconds)
+    .exec();
 }
 
 async function stream(id, message) {

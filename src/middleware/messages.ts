@@ -1,9 +1,9 @@
 import { createResponseStream } from "../lib/response-stream.ts";
-import { decodeCursor, page } from "../lib/cursor.ts";
+import { decodeCursor } from "../lib/cursor.ts";
 import { databaseFailure, recordFailure } from "../lib/request-log.ts";
 import { json, Router } from "express";
 import { MessageModel } from "../models/messages.ts";
-import { enqueueAiRequest } from "../lib/sqs.ts";
+import { enqueueAiRequest, type SavedMessage } from "../lib/sqs.ts";
 import { RedisAiResponseSubscriber } from "../models/redis-ai-response-subscriber.ts";
 
 export const messages = Router();
@@ -14,19 +14,11 @@ messages.get("/", async (req, res) => {
   if (typeof chatId !== "string" || !chatId.trim()) {
     return void res.status(400).json({ error: "chat_id is required" });
   }
-  const limit = 30;
   const cursor = decodeCursor(req.query.cursor, "messages");
   if (!cursor) return void res.status(400).json({ error: "Invalid cursor" });
 
-  const [rows, error] = await MessageModel.getMessages(
-    res.locals.userId,
-    chatId,
-    cursor,
-    limit,
-  );
+  const [result, error] = await MessageModel.getMessages(res.locals.userId, chatId, cursor);
   if (error) return databaseFailure(res, error);
-  // Build the response and its cursor from the last message on this page.
-  const result = page(rows, "messages", limit);
   res.json(result);
 });
 
@@ -53,9 +45,10 @@ messages.post("/", json(), async (req, res) => {
   if (!rows.length) return void res.sendStatus(404);
   if (res.destroyed) return;
 
-  const saved = rows[0] as { id: string };
+  const saved = rows[0] as SavedMessage;
+  const { cursor_rowid, previous_id, ...publicMessage } = saved;
   const messageId = saved.id;
-  const stream = createResponseStream(res, saved);
+  const stream = createResponseStream(res, publicMessage);
   const subscriber = new RedisAiResponseSubscriber(messageId, {
     onChunk: stream.writeChunk,
     onDone: stream.finish,
@@ -68,8 +61,8 @@ messages.post("/", json(), async (req, res) => {
 
   if (!(await subscriber.waitForSubscription()) || res.destroyed) return;
 
-  // Send the text and message ID to SQS so the worker can save and publish the reply.
-  const [, queueError] = await enqueueAiRequest(message, messageId);
+  // Keep internal pagination fields in the job only.
+  const [, queueError] = await enqueueAiRequest(res.locals.userId, saved);
 
   if (subscriber.closed || res.destroyed) return;
   if (queueError) {

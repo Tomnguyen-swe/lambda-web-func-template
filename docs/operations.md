@@ -32,7 +32,9 @@ Both list endpoints return `{"data": [...], "next_cursor": "…"}` with up to 20
 
 The Base64URL cursor contains the last creation timestamp and a tie-breaker (chat ID or message rowid). Every request checks ownership and excludes deleted records. No database migration is required.
 
-Express reads every requested page directly from D1. The browser prefetches only the newest message page for each selected conversation. Scrolling up prepends older pages. Sidebar search also checks message text already in memory.
+Express reads the first message page from the Redis list `messages:v2:<userId>:<chatId>`. Cache misses, Redis errors and older pages go to D1. Reads never populate Redis or extend expiration. After saving a reply, the AI worker adds the saved user and assistant rows, keeps the newest 30 messages and renews the whole key for seven days. The worker uses the queued user row and the assistant insert result without additional D1 requests. After expiration, an incomplete list falls back to D1 on reads until 30 consecutive messages are cached or the list covers the entire conversation. Deleting a chat clears its key. While a reply is pending, a cached page may still show the previous turn. If a job never runs, the previous cached page can remain visible until the next successful turn or expiration.
+
+The browser prefetches only the newest message page for each selected conversation. Scrolling up prepends older pages. Sidebar search also checks message text already in memory.
 
 Missing, deleted, and other users' chats return 404 on individual requests.
 

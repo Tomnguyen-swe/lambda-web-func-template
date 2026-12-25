@@ -4,7 +4,18 @@ import { SendMessageCommand, SQSClient } from "@aws-sdk/client-sqs";
 
 const sqs = new SQSClient({});
 
-export function enqueueAiRequest(message: string, messageId: string) {
+export type SavedMessage = {
+  id: string;
+  message: string;
+  chat_id: string;
+  role: "user";
+  date_created: string;
+  date_updated: string | null;
+  cursor_rowid: string;
+  previous_id: string | null;
+};
+
+export function enqueueAiRequest(userId: string, saved: SavedMessage) {
   return attempt(() =>
     measure("SqsSend", () => {
       const queueUrl = process.env.AI_QUEUE_URL;
@@ -12,7 +23,7 @@ export function enqueueAiRequest(message: string, messageId: string) {
       return sqs.send(
         new SendMessageCommand({
           QueueUrl: queueUrl,
-          MessageBody: JSON.stringify({ message, message_id: messageId }),
+          MessageBody: JSON.stringify({ user_id: userId, saved }),
         }),
       );
     }),

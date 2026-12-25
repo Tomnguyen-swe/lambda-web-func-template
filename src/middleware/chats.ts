@@ -1,3 +1,4 @@
+import { MessageCache } from "../models/message-cache.ts";
 import { decodeCursor, page } from "../lib/cursor.ts";
 import { databaseFailure } from "../lib/request-log.ts";
 import { json, Router } from "express";
@@ -53,5 +54,6 @@ chats.put("/:id", json(), async (req, res) => {
 chats.delete("/:id", async (req, res) => {
   const [rows, error] = await ChatModel.deleteChat(res.locals.userId, req.params.id);
   if (error) return databaseFailure(res, error);
+  if (rows.length) await new MessageCache(res.locals.userId, req.params.id).invalidate();
   res.sendStatus(rows.length ? 204 : 404);
 });

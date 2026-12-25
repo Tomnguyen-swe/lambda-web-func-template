@@ -1,7 +1,7 @@
 import { getPage } from '../lib/pagination.js';
 import { https } from '../lib/https.js';
 
-const cacheLifetime = 60_000;
+const cacheLifetime = 5 * 60_000;
 const maxCachedChats = 20;
 
 const examples = {

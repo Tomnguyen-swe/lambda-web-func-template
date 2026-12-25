@@ -20,6 +20,15 @@ const { cloudflare } = await import("../src/lib/cloudflare.ts");
 const { chats } = await import("../src/middleware/chats.ts");
 
 const { redis } = await import("../src/models/redis-ai-response-subscriber.ts");
+const { cacheRedis } = await import("../src/models/message-cache.ts");
+
+const entries = new Map();
+test.beforeEach(t => {
+  entries.clear();
+  t.mock.method(cacheRedis, "del", async key => Number(entries.delete(key)));
+  t.mock.method(cacheRedis, "lrange", async key => entries.get(key) ?? []);
+});
+
 const { messages } = await import("../src/middleware/messages.ts");
 
 const { startRequestLog, sendError } = await import("../src/lib/request-log.ts");
@@ -110,10 +119,14 @@ test("message creation ignores spoofed roles and only writes to owned active cha
   subscriber.emit("subscribe", 1);
   const created = await pending;
   assert.equal(created.status, 201);
+  assert.equal(cacheRedis.del.mock.callCount(), 0);
   assert.equal(jobs.length, 1);
   assert.ok(jobs[0] instanceof SendMessageCommand);
   assert.equal(jobs[0].input.QueueUrl, process.env.AI_QUEUE_URL);
-  assert.deepEqual(JSON.parse(jobs[0].input.MessageBody), { message: "Hello", message_id: created.body.id });
+  assert.deepEqual(JSON.parse(jobs[0].input.MessageBody), {
+    user_id: "alice",
+    saved: { ...created.body, cursor_rowid: "1", previous_id: null },
+  });
   assert.deepEqual(subscribe.mock.calls.map(call => call.arguments), [[created.body.id]]);
   assert.match(created.res.getHeader("content-type"), /application\/x-ndjson/);
   subscriber.emit("message", { message: " there!\n" });
@@ -373,7 +386,46 @@ test("chat cursors survive a deleted boundary and search stays scoped to the own
   assert.equal((await request("GET", "/messages?chat_id=10&cursor=" + first.next_cursor)).status, 400);
 });
 
-test("each first-page read sees the latest saved messages in D1", async t => {
+test("first-page hits skip D1, preserve cursors and respect ownership and deletion", async t => {
+  const sql = setupDatabase(t);
+  sql.exec("INSERT INTO chats(id,user_id) VALUES ('chat','alice')");
+  const insert = sql.prepare("INSERT INTO messages(id,chat_id,message) VALUES (?,'chat','meow')");
+  for (let i = 0; i < 31; i++) insert.run(String(i));
+  const path = "/messages?chat_id=chat";
+  const first = (await request("GET", path)).body;
+  assert.equal(entries.size, 0);
+  const rows = first.data.map(row => ({
+    ...row, cursor_rowid: String(Number(row.id) + 1), previous_id: String(Number(row.id) - 1),
+  }));
+  entries.set("messages:v2:alice:chat", rows);
+  assert.deepEqual((await request("GET", path)).body, first);
+  assert.equal(cloudflare.d1.database.query.mock.callCount(), 1);
+  assert.equal((await request("GET", path + "&cursor=" + first.next_cursor)).body.data.length, 1);
+  assert.equal(cacheRedis.lrange.mock.callCount(), 2);
+  assert.deepEqual((await request("GET", path, undefined, "bob")).body.data, []);
+  await request("DELETE", "/chats/chat");
+  assert.deepEqual((await request("GET", path)).body.data, []);
+});
+
+test("a full list with no prior row has no cursor, and broken chains fall back to D1", async t => {
+  setupDatabase(t);
+  const rows = Array.from({ length: 30 }, (_, i) => ({
+    id: String(i), previous_id: i === 29 ? null : String(i + 1),
+    user_id: "alice", chat_id: "chat", cursor_rowid: String(30 - i),
+  }));
+  entries.set("messages:v2:alice:chat", rows);
+  const first = (await request("GET", "/messages?chat_id=chat")).body;
+  assert.equal(first.data.length, 30);
+  assert.equal(first.next_cursor, null);
+  entries.set("messages:v2:alice:chat", rows.slice(0, 2));
+  assert.deepEqual((await request("GET", "/messages?chat_id=chat")).body.data, []);
+  entries.set("messages:v2:alice:chat", rows);
+  rows[0].previous_id = "missing";
+  assert.deepEqual((await request("GET", "/messages?chat_id=chat")).body.data, []);
+});
+
+test("first-page reads fall back to D1 when Redis is unavailable", async t => {
+  cacheRedis.lrange.mock.mockImplementation(async () => { throw new Error("offline"); });
   const sql = setupDatabase(t);
   sql.exec("INSERT INTO chats(id,user_id) VALUES ('chat','alice')");
   const insert = sql.prepare("INSERT INTO messages(id,chat_id,message) VALUES (?,'chat','meow')");

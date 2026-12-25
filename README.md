@@ -2,33 +2,15 @@
 
 [Try CatGPT](https://catgpt.stream) · [Explore the architecture](docs/architecture.dot.png?raw=true) · [Setup, API and deployment](docs/operations.md)
 
-CatGPT is a chat app where every reply is a meow. I built it to learn how to deliver a live response, keep a conversation available after a disconnect, and find out when something goes wrong. The worker generates the meows, and the browser offers a playful translation.
+CatGPT is a serverless chat application that generates and streams cat replies. An Express API on AWS Lambda handles authenticated requests. Amazon SQS decouples reply generation from the HTTP request, and a separate Lambda persists each reply before streaming it to the browser.
 
-## 🎯 Goals of this project
+**Cloudflare D1 is the system of record.** Upstash Redis serves two independent purposes. A bounded list accelerates reads of recent messages, while Pub/Sub delivers live reply chunks. The browser maintains a separate in-memory cache for conversation switching.
 
-- Provision a serverless chat app and its supporting infrastructure with Terraform.
-- Keep conversations private to the signed-in user across password and Google sign-in.
-- Stream replies as they arrive and let users recover them if the connection drops.
-- Make failed jobs visible and safe to retry without creating duplicate replies.
-- Keep chat deletion fast even when a conversation has thousands of messages.
-- Make CatGPT fast to open and quick to switch between chats. Prefetch likely conversations and deliver static assets through CloudFront. Explore edge caching and server-side rendering to speed up the first page load.
+## System architecture
 
-## 🧰 Key skills used
+Cloudflare DNS routes traffic to Amazon CloudFront. AWS WAF filters requests, and Amazon Cognito supports password and Google sign-in. The web Lambda verifies the session and scopes database queries and Redis keys to the authenticated user. Terraform provisions the infrastructure, IAM roles and versioned deployment packages in S3.
 
-| Area | Tools and techniques |
-| --- | --- |
-| Infrastructure and delivery | Terraform modules, AWS IAM roles, versioned Amazon S3 deployment packages |
-| Web and identity | Cloudflare DNS, Amazon CloudFront, AWS WAF, ACM, Amazon Cognito, Google sign-in |
-| Background work | AWS Lambda, Amazon SQS, dead-letter queues, Amazon EventBridge |
-| Data and streaming | Cloudflare D1, SQLite, cursor-based pagination, Upstash Redis Pub/Sub, streamed JSON |
-| Monitoring | Amazon CloudWatch logs, custom metrics and alarms, Amazon SNS, AWS Budgets |
-| Application development | TypeScript, Node.js, Express, browser JavaScript, automated tests |
-
-### Architecture
-
-[Open the full-size TerraVision diagram](docs/architecture.dot.png?raw=true) to zoom and scroll. Steps 1–5 follow a chat request and steps 6–8 show how errors reach my inbox.
-
-**Nightly cleanup (steps 9–11)** runs at midnight UTC. EventBridge invokes the [Messages Cleanup Lambda](triggers/messages-cleanup.mjs) at **step 10**, in the upper right above Cloudflare D1. It copies deletion timestamps from chats to messages in Cloudflare D1.
+The [infrastructure diagram](docs/architecture.dot.png?raw=true) traces request processing in steps 1–5, CloudWatch and SNS alerts in steps 6–8, and scheduled message cleanup in steps 9–11.
 
 <details open>
 <summary>Expand or collapse the diagram</summary>
@@ -39,48 +21,74 @@ CatGPT is a chat app where every reply is a meow. I built it to learn how to del
 
 [Zoomable SVG](docs/architecture.svg) · [Editable draw.io file](docs/architecture.drawio) · [TerraVision graph](docs/architecture.tvg.json) · [Flow annotations](docs/architecture.annotations.yml)
 
-## 💭 Reflection / what I learned
+## Message write path
 
-### What happens if the browser misses a reply?
+A completed turn normally requires **two D1 requests**. Each Lambda issues one insert and uses SQLite’s `RETURNING` clause to obtain the persisted row. Cache maintenance requires no additional D1 request.
 
-The most useful question I asked while building CatGPT was what a user would see if they lost their connection halfway through a meow. Redis Pub/Sub delivers live chunks, but it can't replay the ones the browser missed.
+1. **Persist the user message.** The [Express route](src/middleware/messages.ts) accepts the chat ID and message text. The [insert](src/models/messages.ts) checks ownership against active chats and assigns the user role. It returns the saved row with its ID, timestamps, pagination key and preceding message ID.
+2. **Subscribe before enqueueing.** The web Lambda waits for Redis to confirm a subscription on the user message ID. It then [sends the saved row and authenticated user ID to SQS](src/lib/sqs.ts). This ordering prevents a fast worker from publishing before the subscriber is ready.
+3. **Persist the assistant reply.** The [worker](triggers/ai.mjs) generates the complete response and inserts it only if the original message still belongs to an active chat. The assistant ID is derived from the user message ID.
+4. **Update the first-page cache.** The worker combines the queued user row with the returned assistant row and writes both to Redis in one transaction.
+5. **Stream the saved response.** The worker publishes chunks followed by a completion marker. The web Lambda forwards the saved user row and reply events as newline-delimited JSON (NDJSON). Disconnecting the browser after enqueueing does not cancel the worker.
 
-That changed the order of operations. The web app waits for Redis to confirm the subscription before sending a job to SQS. The worker saves the complete reply in D1 before publishing the first chunk. If the stream breaks, reopening the chat brings back the full reply.
+## Message caching and pagination
 
-### SQS retries and the dead-letter queue
+### Bounded Redis lists with write-based expiration
 
-A retry could generate a completely different meow for the same message. I give each reply an ID derived from the original message ID so the worker can recognize a reply it already saved. After five unsuccessful receives, SQS moves the job to a dead-letter queue where I can investigate it.
+Each key `messages:v2:<userId>:<chatId>` stores up to **30 individual messages**, newest first. The worker executes the following commands in a Redis transaction for each contiguous user and assistant pair.
 
-I monitor the worker and the queue separately. Five worker errors in five minutes tell me failures are clustering. A single visible message in the dead-letter queue tells me a job needs investigation, even if its retries were too far apart to trigger the worker alarm.
+```redis
+MULTI
+LPUSH key userRow assistantRow
+LTRIM key 0 29
+EXPIRE key 604800
+EXEC
+```
 
-### Deleting a long conversation
+`LPUSH` places the assistant at index 0 and the user at index 1. A full list grows from 30 to 32 entries before `LTRIM` removes the oldest two. Redis executes the commands without interleaving other clients’ requests. The seven-day TTL applies to the entire key and resets on each successful pair write. Reads and background prefetches leave it unchanged.
 
-I wanted a chat to disappear as soon as someone confirmed deletion. The API timestamps one chat row. The database views immediately hide the chat and its messages, so the user can move on without waiting for every message to be updated.
+### Read path and cache completeness
 
-At midnight UTC, EventBridge invokes a Lambda that copies each deleted chat’s timestamp to messages that still need it. Running it twice leaves existing timestamps alone. This is a soft delete, so the rows remain in D1.
+| Layer | Read policy | Miss or failure |
+| --- | --- | --- |
+| [Browser memory](src/frontend/src/messages/model.js) | Retain up to 20 conversations with a five-minute freshness window. Share an in-flight prefetch with a foreground navigation. | Request the first page from Express. |
+| [Redis list](src/models/message-cache.ts) | Use `LRANGE key 0 29` only for the first page. Validate ownership, chat ID and message continuity. | Query D1 without populating Redis or renewing the TTL. |
+| [D1](src/models/messages.ts) | Serve first-page fallbacks and all older pages. Fetch one extra row to detect another page. | Report a database error to the client. |
 
-### Knowing when a scheduled job fails
+The [browser prefetcher](src/frontend/src/chats/prefetch.js) schedules first-page reads for up to three recent conversations during idle time and prioritizes mouse hover. Selecting a conversation reuses any pending request. Older messages load on demand as the user scrolls.
 
-For a job that runs once a day, waiting for several failures could leave me unaware of a problem for days. I configured CloudWatch to alert through SNS on a single cleanup execution error. I also track how many messages the worker marks on each successful run. A count of zero tells me it ran and found nothing to do. A missing run is a separate problem that the error alarm can't detect.
+**Cold-cache example.** Suppose a 100-message conversation expires from Redis. The next completed turn creates a list containing just two messages. The oldest cached row has a non-null `previous_id`, so the API knows earlier history exists and serves the first page from D1. Redis becomes usable once it holds 30 consecutive messages. A shorter conversation can be served immediately when its oldest cached row has no predecessor.
 
-### Cursor-based pagination
+### Keyset pagination
 
-I wanted to keep the first page small even as chat histories grew. The sidebar loads 20 chats at a time, and opening a conversation fetches the latest 30 messages. Scrolling up loads older messages while keeping the reader’s place.
+The [cursor implementation](src/lib/cursor.ts) encodes the resource type and last sort key in a Base64URL token. The sidebar uses `(date_created, id)` for pages of 20 chats. Message history uses `(date_created, rowid)` for pages of 30 messages. The tie-breaker preserves ordering when timestamps share the same second. Any Lambda instance can resume the query even if the boundary row has been deleted.
 
-The tricky part was handling two messages created in the same second. A timestamp alone could skip one at a page boundary. I paired `date_created` with SQLite’s `rowid` for messages and with the existing UUIDv4 for chats. The [API](docs/operations.md#chat-api) returns that pair in `next_cursor`, so any Lambda instance can pick up where the previous request stopped, even if the last row has since been deleted.
+On a Redis hit, the oldest retained row’s `previous_id` determines whether to issue a cursor. Its timestamp and SQLite row ID define the boundary for the next D1 query. This keeps pagination consistent across storage layers without caching a 31st message.
 
-### Making CatGPT feel fast
+## Consistency and failure handling
 
-I started with the delay I noticed when switching chats. The browser uses idle time to prefetch up to three recent conversations and gives priority to a chat I hover over. That also gives phone users a head start without requiring a mouse. For the next minute, opening a prefetched chat can show its messages straight from memory.
+The D1 commits, SQS handoff, Redis transaction and Pub/Sub delivery are separate operations. **Idempotency applies to the assistant insert.** End-to-end delivery and cache freshness have different guarantees.
 
-The first visit is a different challenge. CloudFront already serves the app, but edge caching is disabled. I want to cache public assets like the logo and app icons close to users while keeping private chat responses out of shared caches. I also want to test whether server-side rendering gets the first conversation on screen sooner. Both ideas are still on the roadmap.
+| Failure mode | System behavior |
+| --- | --- |
+| Subscription or enqueue fails | The user row remains in D1. A previous cached page can remain visible until another successful update or expiration. |
+| SQS redelivers a job | The stable ID `assistant:<userMessageId>` and `ON CONFLICT DO NOTHING` prevent duplicate replies. A duplicate insert returns no row, so the worker skips cache updates and streaming. |
+| Concurrent turns interleave | The worker invalidates the key if the assistant does not immediately follow its user message. The reader rejects gaps between cached rows and falls back to D1. |
+| Redis update fails | The worker records a cache error, attempts to evict the key and continues to the publish step. |
+| Stream disconnects | Pub/Sub has no replay. The browser marks an incomplete reply stale and requests history again when the chat reopens. |
+| Worker stops after the D1 commit | The saved reply survives. Redelivery skips the existing row, so it cannot repair a missed cache update or replay the stream. A complete but stale list can remain readable until invalidation or expiration. |
 
-## ✨ Final thoughts
+## Asynchronous deletion and observability
 
-The feature I learned the most from was reopening a chat. It looks simple on screen, but it depends on saving the reply at the right time, handling retries safely, and checking who owns the conversation. I now think about what a user can recover after a failure while I'm designing the request itself.
+**Deferred cleanup.** Deleting a conversation timestamps one chat row and invalidates its Redis key. D1 views immediately exclude the chat and its messages from active queries. At midnight UTC, EventBridge invokes the [cleanup Lambda](triggers/messages-cleanup.mjs) to propagate deletion timestamps to remaining message rows. The operation is idempotent and keeps work proportional to conversation length off the interactive request path. Soft-deleted rows remain in D1.
 
-## 🚀 Possible next steps
+**Failure isolation.** SQS moves a job to the dead-letter queue after five unsuccessful receives. CloudWatch alerts through SNS on five worker errors in five minutes or one visible dead-letter message. These alarms distinguish clustered execution failures from a job that exhausted retries over a longer interval.
 
+**Operational metrics.** The application records cache hits, misses and errors, D1 query latency, and Redis publish and stream timings. A single cleanup execution error triggers an alarm. A successful run reports the number of messages updated, including zero. Detecting a missed invocation requires a separate alarm.
+
+## Engineering roadmap
+
+- Evaluate CloudFront caching for public assets while keeping authenticated responses out of shared caches. Edge caching is currently disabled.
 - Alert if the midnight cleanup never runs.
 - Build a CloudWatch dashboard for reply latency, stream failures, queue depth and daily cleanup counts.
 - Add a GitHub Actions workflow to run tests and review Terraform plans before deployment.

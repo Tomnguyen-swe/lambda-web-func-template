@@ -53,12 +53,17 @@ function setup(t, failure) {
   sql.exec("INSERT INTO chats(id,user_id) VALUES ('chat','alice')");
   const id = crypto.randomUUID();
   sql.prepare("INSERT INTO messages(id,chat_id,message) VALUES (?,'chat','Hi')").run(id);
-  const event = { Records: [{ body: JSON.stringify({ message: "Hi", message_id: id }) }] };
+  const saved = sql.prepare("SELECT id, chat_id, role, message, date_created, date_updated, CAST(rowid AS TEXT) cursor_rowid, NULL previous_id FROM messages").get();
+  const event = { Records: [{ body: JSON.stringify({ saved, user_id: "alice" }) }] };
+  const list = [];
+  const transactions = [];
+  const queries = [];
   const chunks = [];
   const replies = () => sql.prepare("SELECT * FROM messages WHERE role='assistant'").all();
   transport.mock.mockImplementation(async (url, init) => {
     const body = JSON.parse(init.body);
     if (body.sql) {
+      queries.push(body.sql);
       if (failure === "query") {
         return Response.json({ success: false, errors: [{ code: 1000, message: "D1 failed" }] }, { status: 500 });
       }
@@ -67,6 +72,21 @@ function setup(t, failure) {
       return Response.json({ success: true, result: [{ success: true, results }] });
     }
     assert.equal(replies().length, 1);
+    if (Array.isArray(body[0])) {
+      transactions.push(body);
+      return Response.json(body.map(([command, key, ...args]) => {
+        assert.equal(key, "messages:v2:alice:chat");
+        switch (command) {
+          case "lpush":
+            for (const item of args) list.unshift(JSON.parse(item));
+            return { result: list.length };
+          case "ltrim": list.splice(Number(args[1]) + 1); return { result: "OK" };
+          case "expire": return { result: 1 };
+          default: throw new Error(command);
+        }
+      }));
+    }
+    if (body[0] === "del") return Response.json({ result: 1 });
     assert.equal(body[0], "publish");
     assert.equal(body[1], id);
     assert.doesNotMatch(body[2], /\n/);
@@ -75,19 +95,26 @@ function setup(t, failure) {
     chunks.push(event);
     return Response.json({ result: 1 });
   });
-  return { sql, event, chunks, replies };
+  return { sql, event, chunks, replies, list, transactions, queries };
 }
 
 test("worker saves before publishing, streams exact text and ignores redelivery", async t => {
-  const { event, chunks, replies } = setup(t);
+  const { event, chunks, replies, list, transactions, queries } = setup(t);
   const events = captureMetrics(t);
   await handler(event);
+  assert.deepEqual(list.map(row => row.role), ["assistant", "user"]);
+  assert.equal(list[0].previous_id, list[1].id);
+  assert.equal(queries.length, 1);
+  assert.match(queries[0], /^INSERT INTO messages/);
+  assert.equal(Number(transactions[0].at(-1)[2]), 604800);
   assert.deepEqual(events.map(e => e.Operation), ["MeowGeneration", "D1Query", "RedisPublish", "RedisStream"]);
   const publish = events[2];
   assert.equal(publish.Duration.length, chunks.length);
   assert.ok(publish.Duration.every(ms => Number.isFinite(ms) && ms >= 0));
   assert.equal(publish.Failures, 0);
   await handler(event);
+  assert.equal(queries.length, 2);
+  assert.equal(transactions.length, 1);
   assert.equal(replies().length, 1);
   assert.equal(replies()[0].chat_id, "chat");
   assert.match(replies()[0].message, /^Meo+w/);
@@ -128,3 +155,24 @@ for (const failure of ["query", "chunk", "done"]) {
     assert.equal(chunks.length > 0, failure === "done");
   });
 }
+
+test("warm turns prepend the persisted pair, trim to 30 and renew only that chat for seven days", async t => {
+  const { sql, event, list, transactions, queries } = setup(t);
+  const job = JSON.parse(event.Records[0].body);
+  const insert = sql.prepare("INSERT INTO messages(id,chat_id,message,date_created) VALUES (?,'chat','old','2020-01-01')");
+  for (let i = 1; i <= 30; i++) {
+    insert.run(String(i));
+    list.unshift({ id: String(i) });
+  }
+  job.saved.previous_id = "30";
+  event.Records[0].body = JSON.stringify(job);
+  await handler(event);
+  assert.deepEqual(transactions.map(tx => tx.map(cmd => cmd[0])), [["lpush", "ltrim", "expire"]]);
+  assert.equal(queries.length, 1);
+  assert.match(queries[0], /^INSERT INTO messages/);
+  assert.equal(Number(transactions[0].at(-1)[2]), 604800);
+  assert.equal(list.length, 30);
+  assert.equal(list.at(-1).id, "3");
+  assert.equal(list[0].previous_id, job.saved.id);
+  assert.deepEqual(list[1], { ...job.saved, user_id: "alice" });
+});

@@ -19,12 +19,12 @@ export function decodeCursor(token: unknown, kind: Kind): string[] | null {
   }
 }
 
-export function page(rows: unknown[], kind: Kind, limit: number) {
+export function page(rows: unknown[], kind: Kind, limit: number, hasMore = rows.length > limit) {
   // Keep the extra row out of the response and use it to decide whether to issue a cursor.
   const data = rows.slice(0, limit) as Row[];
   const last = data.at(-1);
   const key = kind === "messages" ? last?.cursor_rowid : last?.id;
-  const next_cursor = rows.length > limit && last
+  const next_cursor = hasMore && last
     ? Buffer.from(JSON.stringify([kind, last.date_created, key])).toString("base64url")
     : null;
   // Keep the internal SQLite row ID out of the message objects.

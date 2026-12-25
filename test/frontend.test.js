@@ -449,7 +449,7 @@ test('cancelled and deleted prefetches cannot restore stale messages', async t =
   assert.deepEqual(model.getCachedMessages(chat), []);
 });
 
-test('the cache expires after a minute and evicts old histories except the active chat', async t => {
+test('the cache expires after five minutes and evicts old histories except the active chat', async t => {
   const model = new MessageModel();
   const chat = { id: 'active' };
   let now = 1000;
@@ -462,7 +462,10 @@ test('the cache expires after a minute and evicts old histories except the activ
   assert.equal(model.hasFreshMessages(chat), true);
   await model.getMessages({ ...chat });
   assert.equal(fetch.mock.callCount(), 21);
-  now += 60_000;
+  now += 299_999;
+  await model.getMessages(chat);
+  assert.equal(fetch.mock.callCount(), 21);
+  now += 1;
   await model.getMessages(chat);
   assert.equal(fetch.mock.callCount(), 22);
 });
