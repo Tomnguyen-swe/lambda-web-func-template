@@ -99,8 +99,18 @@ WAF and the Lambda origin access policy. The root module passes in the Lambda en
 
 Cloudflare serves DNS only. Terraform creates the ACM validation CNAMEs and keeps
 them for renewal. A single certificate in us-east-1 covers the apex and www.
-CloudFront forwards cookies and query strings with caching disabled. Its origin
-access control signs requests to the IAM-protected Lambda Web endpoint.
+CloudFront signs origin requests to the IAM-protected Lambda Web endpoint. The default behavior forwards cookies and query strings with caching disabled. All behaviors remove `lambda-web-logstream` and `lambda-web-request-id` from viewer responses.
+
+The `/public/*` paths in [edge.tf](../terraform/modules/dns/edge.tf) accept GET and HEAD without forwarding cookies or query strings. [Express](../src/middleware/public-assets.ts) sets browser and shared cache lifetimes using `max-age` and `s-maxage`.
+
+| Paths | Browser | CloudFront |
+| --- | --- | --- |
+| `/public/tabby.svg`, `/public/icon-180.png`, `/public/icon-192.png`, `/public/icon-512.png` | 7 days | 30 days |
+| `/public/site.webmanifest` | 1 day | 1 day |
+
+Files added to `src/public/` are available without authentication at `/public/<filename>` and use the same CloudFront behavior. Keep the app shell in `src/frontend/` so the session check runs before Express serves HTML for `/` and direct chat links. For immediate updates, use versioned filenames and update references. Query strings do not change the cache key. CloudFront invalidations do not evict browser copies.
+
+After deployment, run `curl -sSI https://catgpt.stream/public/tabby.svg` twice from the same location and check for `X-Cache: Hit from cloudfront` on a warm edge. Verify that both Lambda headers are absent there and on `/api/v1/chats`.
 
 AWS WAF applies one site-wide limit of 2,000 requests per IP over five minutes.
 Enforcement is approximate. Blocked requests receive HTTP 403.

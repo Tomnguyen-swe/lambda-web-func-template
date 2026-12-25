@@ -76,7 +76,7 @@ export class MessageView {
     const message = document.createElement('p');
     message.textContent = text;
     if (role === 'assistant') {
-      article.innerHTML = '<img src="/tabby.svg" width="28" alt="">';
+      article.innerHTML = '<img src="/public/tabby.svg" width="28" alt="">';
       const copy = document.createElement('button');
       copy.setAttribute('aria-label', 'Copy reply');
       const icon = '<svg aria-hidden="true"><use href="#copy"/></svg>';

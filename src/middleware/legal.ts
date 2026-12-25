@@ -45,7 +45,7 @@ for (const [path, page] of Object.entries(pages)) {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${page.title} · CatGPT</title>
-  <link rel="icon" href="/tabby.svg">
+  <link rel="icon" href="/public/tabby.svg">
   <style>
     body { margin:auto; max-width:42rem; padding:2rem 6vw 4rem; font:1.05rem/1.65 system-ui,sans-serif; background:#fffcf7; color:#382822 }
     nav { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem 1rem; font-size:.92rem }
@@ -67,7 +67,7 @@ for (const [path, page] of Object.entries(pages)) {
   </style>
 </head>
 <body>
-  <nav><a href="/"><img src="/tabby.svg" alt="" width="40">CatGPT</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>
+  <nav><a href="/"><img src="/public/tabby.svg" alt="" width="40">CatGPT</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>
   <main>
     <h1>${page.title}</h1>
     <small>Last updated December 20, 2026</small>

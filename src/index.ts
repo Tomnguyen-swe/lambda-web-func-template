@@ -10,6 +10,7 @@ import express, {
 import { auth, chatPath } from "./middleware/auth.ts";
 import { configureSecurityHeaders } from "./lib/security-headers.ts";
 import { startRequestLog, sendError } from "./lib/request-log.ts";
+import { publicAssets } from "./middleware/public-assets.ts";
 import { legal } from "./middleware/legal.ts";
 import { chats } from "./middleware/chats.ts";
 import { messages } from "./middleware/messages.ts";
@@ -47,7 +48,7 @@ app.use("/api/v1", (_req, res, next) => {
 });
 // Serve policy pages and public icons before checking the session.
 app.use(legal);
-app.use(express.static("src/public", { index: false }));
+app.use("/public", publicAssets);
 // Handle sign-in and verify the session for the remaining routes.
 app.use(auth);
 app.use("/api/v1", api);

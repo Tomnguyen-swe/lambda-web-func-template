@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CatGPT</title>
-  <link rel="icon" href="/tabby.svg">
-  <link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png">
-  <link rel="manifest" href="/site.webmanifest">
+  <link rel="icon" href="/public/tabby.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="/public/icon-180.png">
+  <link rel="manifest" href="/public/site.webmanifest">
   <meta name="color-scheme" content="light dark">
   <script>document.documentElement.classList.toggle('dark', matchMedia('(prefers-color-scheme: dark)').matches);</script>
   <link rel="stylesheet" href="/app.css">
@@ -21,7 +21,7 @@
   </svg>
   <button id="shade" aria-label="Close navigation"></button>
   <aside id="sidebar" aria-label="Chat history">
-    <div class="brand"><img src="/tabby.svg" width="33" alt=""><span>CatGPT</span>
+    <div class="brand"><img src="/public/tabby.svg" width="33" alt=""><span>CatGPT</span>
       <button id="collapse" aria-label="Collapse sidebar" aria-controls="sidebar" aria-expanded="true"><svg><use href="#panel"/></svg></button>
     </div>
     <button id="new" title="New chat" aria-label="New chat"><svg><use href="#write"/></svg><span>New chat</span></button>
@@ -77,7 +77,7 @@
       <button id="scroll-latest" type="button" aria-label="Scroll to latest message" aria-controls="thread" title="Scroll to latest message" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16m-7-7 7 7 7-7"/></svg>
       </button>
-      <div id="welcome"><h1>What’s on your mind?</h1><img src="/tabby.svg" alt="" width="112"></div>
+      <div id="welcome"><h1>What’s on your mind?</h1><img src="/public/tabby.svg" alt="" width="112"></div>
       <form id="composer">
         <input id="prompt" type="text" autocomplete="off" enterkeyhint="send" aria-label="Message" placeholder="Ask CatGPT anything…" required>
         <div class="actions">
