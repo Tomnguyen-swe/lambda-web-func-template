@@ -1,7 +1,9 @@
+import { cognito } from "../lib/cognito.ts";
+import { accountPages, chatPath } from "./account-pages.ts";
 import { recordFailure } from "../lib/request-log.ts";
 import { https, HttpError } from "../../shared/https.ts";
 import { createHash, randomBytes } from "node:crypto";
-import { Router, type Request } from "express";
+import { Router, type Request, type Response } from "express";
 import { verifyAccessToken } from "../lib/verification.ts";
 
 const { COGNITO_DOMAIN: domain, COGNITO_CLIENT_ID: clientId } = process.env;
@@ -11,7 +13,7 @@ if (!clientId || !domain?.startsWith("https://") ||
   throw new Error("Configure COGNITO_DOMAIN, COGNITO_CLIENT_ID and APP_ORIGIN before starting");
 }
 
-export const chatPath = /^\/c\/([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/i;
+export { chatPath };
 const callback = "/api/v1/auth/callback";
 const redirectUri = origin + callback;
 const secure = origin.startsWith("https://");
@@ -36,6 +38,13 @@ auth.use((req, res, next) => {
   next();
 });
 
+function setSession(res: Response, token: string, expires: Date) {
+  res.cookie(session, token, { ...options, expires });
+}
+
+const googleEnabled = process.env.COGNITO_GOOGLE_ENABLED !== "false";
+auth.use(accountPages(setSession, googleEnabled));
+
 // Start Cognito managed login without requiring a session. Keep state and the PKCE
 // verifier in a 10-minute cookie and send Cognito the verifier’s SHA-256 challenge.
 auth.get("/api/v1/auth/login", (req, res) => {
@@ -50,6 +59,7 @@ auth.get("/api/v1/auth/login", (req, res) => {
     state, code_challenge_method: "S256",
     code_challenge: createHash("sha256").update(verifier).digest("base64url")
   });
+  if (googleEnabled && req.query.provider === "Google") query.set("identity_provider", "Google");
   res.redirect(domain + "/oauth2/authorize?" + query);
 });
 
@@ -81,9 +91,9 @@ auth.get(callback, async (req, res) => {
     const token = tokens?.access_token;
     // Verify the access token before creating a session.
     const user = await verifyAccessToken(token);
-    if (!user) return void res.status(401).send('Login failed. <a href="/">Try again</a>');
+    if (!user || !token) return void res.status(401).send('Login failed. <a href="/">Try again</a>');
     // Store the verified access token in an HTTP-only cookie that expires with the token.
-    res.cookie(session, token, { ...options, expires: user.expires });
+    setSession(res, token, user.expires);
     const destination = "/c/" + chatId;
     res.redirect(303, chatPath.test(destination) ? destination : "/");
   } catch (error) {
@@ -108,26 +118,38 @@ auth.use(async (req, res, next) => {
     const user = await verifyAccessToken(cookie(req, session));
     if (user) {
       res.locals.userId = user.id;
+      res.locals.directSignIn = user.direct;
+      // Preserve Origin on the sign-out form's same-origin POST.
+      res.set("Referrer-Policy", "same-origin");
       return next();
     }
   } catch (error) {
     recordFailure(res, "VerifyToken", error);
     return void res.sendStatus(503);
   }
-  // Preserve only a validated chat UUID across managed login.
+  // Preserve only a validated chat UUID across sign-in.
   const chatId = chatPath.exec(req.path)?.[1];
   if (req.method !== "GET" || (req.path !== "/" && !chatId)) {
     return void res.status(401).json({ error: "Sign-in required" });
   }
-  res.redirect(chatId ? "/api/v1/auth/login?chat=" + chatId : "/api/v1/auth/login");
+  res.redirect(chatId ? "/login?chat=" + chatId : "/login");
 });
 
-// Access tokens identify the user. Cognito supplies display attributes through userInfo.
-auth.get("/api/v1/auth/me", async (req, res) => {
-  const [profile, error] = await https<Record<string, unknown>>(domain + "/oauth2/userInfo", {
-    headers: { Authorization: "Bearer " + cookie(req, session) },
+// Direct password tokens authorize GetUser. OAuth tokens authorize userInfo.
+async function profileFor(token: string, direct: boolean) {
+  if (direct) {
+    const [user, error] = await cognito("GetUser", { AccessToken: token });
+    const attributes = user?.UserAttributes?.map(({ Name, Value }) => [Name, Value] as const);
+    return [Object.fromEntries(attributes ?? []), error] as const;
+  }
+  return https<Record<string, unknown>>(domain + "/oauth2/userInfo", {
+    headers: { Authorization: "Bearer " + token },
     signal: AbortSignal.timeout(5000),
   });
+}
+
+auth.get("/api/v1/auth/me", async (req, res) => {
+  const [profile, error] = await profileFor(cookie(req, session)!, res.locals.directSignIn);
   // Only return profile details for the signed-in account.
   if (error || !profile || profile.sub !== res.locals.userId) {
     recordFailure(res, "CognitoProfile", error);

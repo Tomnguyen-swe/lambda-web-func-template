@@ -61,18 +61,21 @@ on new checkouts.
 Keep .terraform/terraform.tfstate for backend metadata. S3 object versioning
 preserves state history when enabled on the bucket.
 
-## Managed login
+## Account pages and sign-in
 
-After deploying, run `terraform output -raw managed_login_url` in the terraform
-directory and open the returned URL. Anyone can choose **Sign up** on the Cognito
-login page, enter an email address and password, and confirm the account with
-the code sent by email. Invited users can still set their password on first login.
+Signed-out visitors to `/` or `/c/<chat-id>` land on `/login`. The login, registration and password recovery pages use server-rendered HTML with `private, no-store`. Only the stylesheet, password visibility control and illustration under `/public/auth/` use the shared asset cache.
 
-The callback at `/api/v1/auth/callback` exchanges the authorization code using PKCE.
-Express checks the signed access token in an HTTP-only cookie before serving
-the frontend or API. Sign out clears the browser cookie and ends Cognito managed login.
-The app requests a new login when the access token expires. The Cognito browser
-session may still allow automatic sign-in.
+| Route | Cognito operation |
+| --- | --- |
+| `/login` | Sign in with `USER_PASSWORD_AUTH`, or start Google OAuth through `/api/v1/auth/login?provider=Google`. |
+| `/register` | Create a user with an email address and password. |
+| `/verify-email` | Confirm the email code or resend it. |
+| `/forgot-password` | Request a password reset code. |
+| `/reset-password` | Submit the code and a new password, or resend the code. |
+
+The Cognito web client needs `ALLOW_USER_PASSWORD_AUTH` enabled for email sign-in. Apply the Terraform client update before testing that flow. Express forwards submitted credentials and codes over HTTPS to the Cognito user pool API. Keep request bodies, cookies and authorization headers out of logs. Password sign-in uses `GetUser` for profile attributes. Google sign-in uses the existing PKCE callback at `/api/v1/auth/callback` and the OAuth userInfo endpoint. Both paths verify access tokens and issue the same HTTP-only session cookie.
+
+For extra challenges such as an invited user's temporary password, the app redirects to Cognito managed login. Users may need to re-enter their credentials there. The fallback is also available through `terraform output -raw managed_login_url` from the Terraform directory. Signing out clears the browser cookie and redirects to Cognito logout. Expired sessions require a new sign-in.
 
 The [auth module](../terraform/modules/auth) manages the Cognito user pool, app
 client, sign-in domains, branding and Google identity provider. Its nested
@@ -85,7 +88,7 @@ Terraform derives the production callback and logout URLs from the domain in
 redirects `www` to that host before login.
 For local development, run `terraform output -json auth_environment` from terraform/
 after deployment. Copy the values to the root .env as KEY=value lines.
-Local and production login request `openid email profile`. Set
+Terraform sets `COGNITO_GOOGLE_ENABLED` from the configured provider. Set it to `false` locally to hide Google sign-in when unavailable. OAuth requests `openid email profile`. Set
 `COGNITO_PROFILE_SCOPE=false` only for a client without profile access.
 Google sign-in syncs the picture URL to Cognito. Linked password logins can
 display the same picture. If unavailable, the sidebar uses the CatGPT avatar.
@@ -114,17 +117,18 @@ After deployment, run `curl -sSI https://catgpt.stream/public/tabby.svg` twice f
 
 ### AWS WAF enforcement
 
-Both rate rules use a five-minute window per source IP. Enforcement is approximate and blocked requests receive HTTP 403. Accounts behind a shared IP share the limits.
+The default ACL matches the deployed Free-plan baseline. `limit-all` blocks traffic above approximately 2,000 requests per IP in five minutes with HTTP 403. Users sharing an IP share this limit.
 
-| Scope | Action |
+Leave `optional_waf_rules` empty for the baseline. AWS rejected the combined configuration below under the [CloudFront Free plan](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/flat-rate-pricing-plan.html). Neither the five-entry limit, a successful Terraform plan nor WAF CheckCapacity establishes feature eligibility. The rejection did not identify which entry triggered it.
+
+| Optional rule name | Behavior if enabled |
 | --- | --- |
-| All requests | Block above 2,000 requests |
-| POST requests under `/api/v1/messages` | Block above 100 requests. GET prefetches do not count toward this limit. |
-| AWS Common Rule Set, Known Bad Inputs and Amazon IP Reputation List | Count matches only. Request sampling stays disabled. |
+| `limit-message-posts` | Block above 100 POST requests per IP in five minutes on the messages path. GET prefetches are excluded. |
+| `AWSManagedRulesCommonRuleSet` | Count common web threat matches, including potential false positives on large messages. |
+| `AWSManagedRulesKnownBadInputsRuleSet` | Count known bad input matches. |
+| `AWSManagedRulesAmazonIpReputationList` | Count IP reputation matches. |
 
-Review managed group metrics in CloudWatch before enabling blocking. Test long Unicode messages and code snippets, since a valid 5,000-character request can exceed the Common Rule Set's 8 KB body threshold. These IP limits do not enforce per-account quotas.
-
-Terraform requests the [CloudFront Free plan](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/flat-rate-pricing-plan.html) before publishing the site records. It uses two cache behaviors, AWS-managed cache and origin request policies, and CloudFront Functions. The two rate limits and three AWS managed groups occupy all five top-level ACL entries. Terraform checks that entry count. AWS evaluates final plan eligibility when applying changes.
+If plan support is confirmed, set `optional_waf_rules` in the root Terraform variables to the set of desired names. Review additions individually. Managed groups use Count mode and request sampling stays disabled.
 
 Renaming the Web Function changes its AWS hostname. CloudFront follows the
 endpoint resource, so the public origin stays the same. Use `terraform output

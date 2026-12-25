@@ -37,3 +37,18 @@ variable "google_client_secret" {
   sensitive = true
   default   = ""
 }
+
+variable "optional_waf_rules" {
+  description = "Extra WAF rules to enable only after confirming CloudFront plan support."
+  type        = set(string)
+  default     = []
+  validation {
+    condition = length(setsubtract(var.optional_waf_rules, [
+      "limit-message-posts",
+      "AWSManagedRulesCommonRuleSet",
+      "AWSManagedRulesKnownBadInputsRuleSet",
+      "AWSManagedRulesAmazonIpReputationList",
+    ])) == 0
+    error_message = "Choose supported optional rule names from docs/operations.md."
+  }
+}

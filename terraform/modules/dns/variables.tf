@@ -22,3 +22,8 @@ variable "endpoint_domain_name" {
 variable "auth_distribution" {
   type = string
 }
+
+variable "optional_waf_rules" {
+  type    = set(string)
+  default = []
+}

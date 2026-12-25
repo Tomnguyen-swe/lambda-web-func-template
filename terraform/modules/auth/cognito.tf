@@ -48,10 +48,11 @@ resource "aws_cognito_user_pool" "app" {
 locals {
   origins = [var.app_origin, "http://localhost:3000"]
   auth_environment = {
-    COGNITO_DOMAIN        = "https://${var.auth_domain}"
-    COGNITO_ISSUER        = "https://${aws_cognito_user_pool.app.endpoint}"
-    COGNITO_CLIENT_ID     = aws_cognito_user_pool_client.web.id
-    COGNITO_PROFILE_SCOPE = "true"
+    COGNITO_DOMAIN         = "https://${var.auth_domain}"
+    COGNITO_ISSUER         = "https://${aws_cognito_user_pool.app.endpoint}"
+    COGNITO_CLIENT_ID      = aws_cognito_user_pool_client.web.id
+    COGNITO_PROFILE_SCOPE  = "true"
+    COGNITO_GOOGLE_ENABLED = tostring(local.google_enabled)
   }
 }
 
@@ -65,6 +66,7 @@ resource "aws_cognito_user_pool_client" "web" {
   name                                 = "sample-app-web"
   user_pool_id                         = aws_cognito_user_pool.app.id
   generate_secret                      = false
+  explicit_auth_flows                  = ["ALLOW_USER_PASSWORD_AUTH", "ALLOW_USER_SRP_AUTH", "ALLOW_REFRESH_TOKEN_AUTH", "ALLOW_CUSTOM_AUTH"]
   supported_identity_providers         = concat(["COGNITO"], aws_cognito_identity_provider.google[*].provider_name)
   allowed_oauth_flows_user_pool_client = true
   allowed_oauth_flows                  = ["code"]

@@ -112,13 +112,15 @@ Only `/public/*` uses shared caching. CloudFront omits cookies and query strings
 
 #### AWS WAF traffic controls
 
-The [Terraform web ACL](terraform/modules/dns/waf.tf) defines two blocking rules with approximate five-minute windows per source IP. The site-wide threshold is 2,000 requests. A second threshold of 100 POST requests to the message endpoint limits how often one IP can initiate reply generation. Background GET prefetches count only toward the site-wide threshold. Users sharing a network share these limits, so the rules cannot enforce an individual account’s allowance.
+The [Terraform web ACL](terraform/modules/dns/waf.tf) applies a site-wide limit of 2,000 requests per source IP over five minutes. WAF enforcement is approximate. Accounts sharing a network share the limit, so it cannot enforce an individual account’s allowance.
 
-Three AWS managed groups cover common web threats, known bad inputs and IP reputation. They run in **Count mode**. Matches produce metrics and allow evaluation to continue. Reviewing those metrics before enabling blocking helps identify legitimate messages, such as pasted code, that match a rule.
+The [optional WAF rules](docs/operations.md#aws-waf-enforcement) are disabled by default. They include a message POST limit and three managed groups for monitoring. CloudFront checks feature eligibility separately from the number of rules.
 
 #### Application controls
 
-The [sign-in flow](src/middleware/auth.ts) uses the authorization code flow with PKCE and checks OAuth state on callback. In production, Express stores the access token in a host-only cookie with `Secure`, `HttpOnly` and `SameSite=Lax`. It checks the request origin on state-changing routes and [verifies the access token](src/lib/verification.ts) before using its subject as the user ID.
+Express renders the [account pages](src/views/account.ts) at `/login`, `/register` and `/forgot-password`. The [account routes](src/middleware/account-pages.ts) forward password and verification requests to Cognito over HTTPS. The [Google sign-in flow](src/middleware/auth.ts) uses the authorization code flow with PKCE and checks OAuth state on callback. Both methods preserve validated chat links.
+
+In production, Express stores the access token in a host-only cookie with `Secure`, `HttpOnly` and `SameSite=Lax`. It checks the request origin on state-changing routes and [verifies the access token](src/lib/verification.ts) before using its subject as the user ID.
 
 Knowing a chat ID is insufficient to read or modify it. The [message model](src/models/messages.ts) binds user input as SQL parameters and checks ownership against active chats within the insert. The API rejects blank messages and messages over 5,000 Unicode code points before writing to D1 or submitting a job. [Browser security headers](src/lib/security-headers.ts) restrict script execution, framing and access to device features.
 

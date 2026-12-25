@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Request, Response } from "express";
 
 type Operation = "D1Query" | "SqsSend" | "RedisSubscribe" | "ReplyStream" |
-  "CognitoCallback" | "VerifyToken" | "CognitoProfile" | "Express";
+  "CognitoAccount" | "CognitoCallback" | "VerifyToken" | "CognitoProfile" | "Express";
 
 const errorTypes = new Set([
   "TypeError", "RangeError", "SyntaxError", "TimeoutError", "AbortError", "HttpError",

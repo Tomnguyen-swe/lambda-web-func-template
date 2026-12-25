@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000" fill="none">
+  <title>A ginger tabby on a windowsill above a moonlit town</title>
+  <defs>
+    <linearGradient id="wall" x2=".9" y2="1">
+      <stop stop-color="#ffdfac"/><stop offset="1" stop-color="#e99465"/>
+    </linearGradient>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#182c46"/><stop offset=".62" stop-color="#427483"/><stop offset="1" stop-color="#e5a079"/>
+    </linearGradient>
+    <linearGradient id="fur" x2=".2" y2="1">
+      <stop stop-color="#ffbf62"/><stop offset="1" stop-color="#ee772e"/>
+    </linearGradient>
+    <path id="arch" d="M142 773V394a258 258 0 0 1 516 0v379Z"/>
+    <clipPath id="frame"><use href="#arch"/></clipPath>
+    <path id="star" fill="#fff2c7" d="M0-13Q1-1 10 0Q1 1 0 13Q-1 1-10 0Q-1-1 0-13"/>
+    <g id="lights" fill="#ffdd93"><rect width="12" height="19" rx="2"/><rect x="22" width="12" height="19" rx="2"/></g>
+    <g id="eye"><ellipse rx="18" ry="22" fill="#44291f"/><circle cx="-5" cy="-8" r="5" fill="#fff6ce"/></g>
+    <g id="paw" stroke="#853f21" stroke-width="4" stroke-linecap="round">
+      <path d="M-44 6C-44-52 41-57 44 3Q48 44 0 45Q-45 45-44 6Z" fill="#ffe7b5"/>
+      <path d="M-15 42q-6-15 0-23M10 43q-5-14 1-23"/>
+    </g>
+  </defs>
+  <path fill="url(#wall)" d="M0 0H800V1000H0z"/>
+  <path d="M0 0H370L0 610ZM800 300V1000H165Z" fill="#ffedbc" opacity=".24"/>
+  <path d="M124 775V394a276 276 0 1 1 552 0v381" stroke="#ffedc6" stroke-width="42"/>
+  <use href="#arch" fill="url(#sky)" stroke="#713f33" stroke-width="10"/>
+  <g clip-path="url(#frame)">
+    <path d="M490 227a69 69 0 1 0 84 92a68 68 0 0 1-84-92" fill="#ffecb9"/>
+    <g fill="#ffecc4">
+      <circle cx="290" cy="235" r="3"/><circle cx="330" cy="298" r="3"/><circle cx="391" cy="202" r="2"/>
+      <circle cx="225" cy="337" r="2"/><circle cx="596" cy="390" r="3"/><circle cx="206" cy="461" r="3"/>
+      <circle cx="493" cy="439" r="2"/><circle cx="304" cy="395" r="2"/><circle cx="446" cy="281" r="2"/>
+      <circle cx="271" cy="514" r="2"/><circle cx="565" cy="464" r="2"/><circle cx="337" cy="472" r="3"/>
+    </g>
+    <use href="#star" x="368" y="249"/><use href="#star" x="254" y="379"/>
+    <use href="#star" x="546" y="414"/><use href="#star" x="370" y="406"/>
+    <use href="#star" x="572" y="276"/><use href="#star" x="199" y="514"/>
+    <path d="M90 565Q276 461 439 559T742 488V810H90" fill="#789797"/>
+    <path d="M113 624L249 545L349 598L538 525L615 549L695 491V800H113" fill="#456273"/>
+    <path d="M133 625L208 564L302 631L443 638L552 565V503H583V547L606 531L710 602V800H133" fill="#294355"/>
+    <use href="#lights" x="194" y="632"/><use href="#lights" x="577" y="591"/>
+    <use href="#lights" x="577" y="628"/><use href="#lights" x="618" y="591"/>
+    <path d="M143 693L224 654L329 699L493 692L607 652L671 700V825H143" fill="#172c40"/>
+    <use href="#lights" x="217" y="699"/>
+    <path d="M140 476H660" stroke="#713f33" stroke-width="14"/>
+    <path d="M140 472H660" stroke="#ffdd9f" stroke-width="6"/>
+  </g>
+  <path d="M67 826H743L800 1000H0Z" fill="#b75637" opacity=".23"/>
+  <path d="M66 764H734L762 799H38Z" fill="#ffedc4"/>
+  <rect x="38" y="797" width="724" height="34" rx="7" fill="#af5532"/>
+  <path d="M49 802H750" stroke="#803c29" stroke-width="6" stroke-linecap="round"/>
+  <ellipse cx="411" cy="782" rx="228" ry="14" fill="#d68555"/>
+  <!-- A striped tail curls around the sill. -->
+  <path d="M497 732Q669 732 632 877Q610 943 552 903" stroke="#803e23" stroke-width="56" stroke-linecap="round"/>
+  <path d="M497 732Q669 732 632 877Q610 943 552 903" stroke="#f18a37" stroke-width="47" stroke-linecap="round"/>
+  <path d="M589 722l-19 42M644 771l-44 18M661 836l-46-4M646 902l-41-24" stroke="#c65827" stroke-width="19"/>
+  <path d="M190 775Q208 669 366 666Q560 658 601 775Z" fill="url(#fur)" stroke="#71351f" stroke-width="5"/>
+  <!-- Tabby ears and face. -->
+  <path d="M265 583Q250 466 272 454Q290 443 363 511Q414 500 456 515Q529 451 544 461Q558 474 538 593C604 710 528 765 399 764C264 763 191 705 265 583Z" fill="url(#fur)" stroke="#633622" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M284 553Q274 500 282 485L329 524ZM485 527L531 491L524 558Z" fill="#dc674b"/>
+  <path fill="#cc5d2a" d="M347 515q41 105 31-6zM389 509q19 127 32 0zM438 512q-18 100 28 10zM244 630q83 14 6-21zM240 663q83-11 1-21zM555 627q-81 9-4-21zM561 667q-76-14-2-22z"/>
+  <path d="M291 699Q281 666 327 666Q358 666 384 638Q401 611 419 638Q449 670 478 667Q523 666 502 712Q474 760 400 760Q313 755 291 699Z" fill="#ffe5b0"/>
+  <use href="#eye" x="325" y="621"/><use href="#eye" x="474" y="621"/>
+  <g stroke="#643221" stroke-width="5" stroke-linecap="round">
+    <path d="M387 659Q399 654 413 659Q413 663 400 674Q388 664 387 659Z" fill="#d96951"/>
+    <path d="M400 674v6q-15 21-32 3M400 680q17 22 32 2"/>
+    <path d="M309 678Q260 659 200 672M302 696Q248 691 211 714M489 678Q545 657 596 670M495 697Q548 690 590 711" stroke-width="3.5"/>
+  </g>
+  <use href="#paw" x="293" y="778"/><use href="#paw" x="499" y="778"/>
+  <use href="#star" x="61" y="359"/><use href="#star" x="725" y="521"/>
+  <use href="#star" x="702" y="194"/><use href="#star" x="136" y="898"/>
+</svg>

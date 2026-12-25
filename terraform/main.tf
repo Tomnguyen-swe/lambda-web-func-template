@@ -203,6 +203,7 @@ module "dns" {
     cloudflare = cloudflare
   }
 
+  optional_waf_rules   = var.optional_waf_rules
   auth_distribution    = module.auth.auth_distribution
   function_name        = var.function_name
   function_arn         = aws_lambdaweb_function.web.arn
@@ -248,7 +249,7 @@ module "auth" {
 
 output "managed_login_url" {
   description = "Start managed login through the app to initialize PKCE."
-  value       = "${local.app_origin}/"
+  value       = "${local.app_origin}/api/v1/auth/login"
 }
 
 output "auth_environment" {
