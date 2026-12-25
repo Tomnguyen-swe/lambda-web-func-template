@@ -1,7 +1,9 @@
 connect:
+  tv_aws_users.browser:
+    - aws_cloudfront_distribution.site: Prefetch recent chats
   aws_cloudfront_distribution.site:
-    - aws_lambda_function.web: Signed request
-    - tv_aws_users.browser: Stream response
+    - aws_lambda_function.web: Private API bypasses edge cache
+    - tv_aws_users.browser: Public assets or API response
   tv_aws_server.cloudflare_dns:
     - aws_cloudfront_distribution.site: catgpt.stream and www
     - aws_cognito_user_pool.login: auth.catgpt.stream
@@ -9,13 +11,13 @@ connect:
     - aws_lambda_function.web: Deploy
   aws_lambda_function.web:
     - aws_cloudfront_distribution.site: Stream response
-    - tv_aws_database.upstash_redis: Subscribe
-    - tv_aws_database.cloudflare_d1: Read / write
+    - tv_aws_database.upstash_redis: Read or fill list and subscribe
+    - tv_aws_database.cloudflare_d1: History and writes on D1
     - aws_cloudwatch_metric_alarm.errors: HTTP 5xx
   aws_lambda_function.ai_worker:
-    - tv_aws_database.upstash_redis: Publish
+    - tv_aws_database.upstash_redis: Cache pair and publish
   tv_aws_database.upstash_redis:
-    - aws_lambda_function.web: Reply chunks
+    - aws_lambda_function.web: Cached page or chunks
   aws_cognito_user_pool.login:
     - tv_aws_users.browser: Authorization code
     - aws_lambda_function.link_google: Pre-signup
@@ -46,3 +48,10 @@ flows:
       - {resource: aws_cloudwatch_event_rule.midnight_utc, detail: EventBridge runs daily at midnight UTC}
       - {resource: aws_lambda_function.messages_cleanup, detail: Messages cleanup Lambda updates D1}
       - {resource: tv_aws_database.cloudflare_d1, detail: Messages inherit the chat deletion timestamp}
+  cache:
+    description: First-page prefetch and incremental refresh
+    steps:
+      - {resource: tv_aws_users.browser, detail: Prefetch up to three chats and reuse fresh pages for five minutes}
+      - {resource: aws_lambda_function.web, detail: Check the user and chat Redis list for the newest 30 messages}
+      - {resource: tv_aws_database.cloudflare_d1, detail: On a miss return the page and fill Redis from one D1 read}
+      - {resource: aws_lambda_function.ai_worker, detail: Append the saved pair and trim to 30 with a seven-day TTL}
