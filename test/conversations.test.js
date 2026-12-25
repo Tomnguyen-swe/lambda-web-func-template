@@ -117,6 +117,25 @@ function setupDatabase(t) {
   return sql;
 }
 
+test("messages accept 5,000 Unicode code points and reject longer input before any downstream calls", async t => {
+  const sql = setupDatabase(t);
+  sql.exec("INSERT INTO chats(id,user_id) VALUES ('chat','alice')");
+  const subscribe = t.mock.method(redis, "subscribe", () => { throw new Error("offline"); });
+  const send = t.mock.method(SQSClient.prototype, "send", async () => {});
+  const post = message => request("POST", "/messages", { chat_id: "chat", message });
+  const text = "🐈".repeat(5000);
+  for (const oversized of [text + "x", "a".repeat(5001)]) {
+    const response = await post(oversized);
+    assert.equal(response.status, 400);
+    assert.match(response.body.error, /5,000/);
+  }
+  assert.equal(cloudflare.d1.database.query.mock.callCount(), 0);
+  assert.equal(subscribe.mock.callCount(), 0);
+  assert.equal(send.mock.callCount(), 0);
+  assert.equal((await post(text)).status, 201);
+  assert.equal(sql.prepare("SELECT message FROM messages").get().message, text);
+});
+
 test("message creation ignores spoofed roles and only writes to owned active chats", async t => {
   const sql = setupDatabase(t);
   sql.exec("INSERT INTO chats(id,name,user_id) VALUES ('chat','Test','alice')");

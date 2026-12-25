@@ -12,6 +12,9 @@ export class MessageController {
       submit: input => run(async () => {
         const text = input.trim();
         if (!text) return;
+        if (Array.from(text).length > 5000) {
+          return this.view.renderError('Messages cannot exceed 5,000 characters.');
+        }
         const chat = await getOrCreateChat(text);
         if (!chat) return;
         this.view.renderChatTitle(chat);

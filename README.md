@@ -10,7 +10,7 @@ CatGPT is a serverless chat application that generates and streams cat replies. 
 
 Cloudflare DNS routes traffic to Amazon CloudFront. AWS WAF filters requests, and Amazon Cognito supports password and Google sign-in. The web Lambda verifies the session and scopes database queries and Redis keys to the authenticated user. Terraform provisions the infrastructure, IAM roles and versioned deployment packages in S3.
 
-CloudFront caches the public logo and icons for up to 30 days and the web manifest for one day. One `/public/*` behavior covers files in `src/public/`. Express checks the session before serving the HTML app shell at `/` and direct chat links. Those routes and the API bypass shared caching. The [edge configuration](terraform/modules/dns/edge.tf) removes Lambda log stream and request identifiers from viewer responses.
+CloudFront caches the public logo and icons for up to 30 days and the web manifest for one day. One `/public/*` behavior covers files in `src/public/`. Express checks the session before serving the HTML app shell at `/` and direct chat links. Those routes and the API bypass shared caching. A [CloudFront Function](terraform/modules/dns/edge.tf) strips Lambda log stream and request identifiers on viewer responses. CloudFront skips this function on origin errors (HTTP 400 and above).
 
 The [infrastructure diagram](docs/architecture.dot.png?raw=true) traces request processing in steps 1–5, CloudWatch and SNS alerts in steps 6–8, and scheduled message cleanup in steps 9–11.
 

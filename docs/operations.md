@@ -23,7 +23,7 @@ All chat operations use the signed-in user's Cognito ID.
 | GET | `/api/v1/chats` | Active chats, newest first |
 | GET | `/api/v1/messages?chat_id=<id>` | Active messages in one chat, newest first |
 | GET | `/api/v1/chats/:id` | One active chat |
-| POST | `/api/v1/messages` | Send `{"chat_id":"<id>","message":"Hello"}`. The API always assigns `user` (201). |
+| POST | `/api/v1/messages` | Send `{"chat_id":"<id>","message":"Hello"}`. The API assigns `user` (201). Blank messages and messages over 5,000 Unicode code points return HTTP 400. |
 | POST | `/api/v1/chats` | Send an empty request or `{}` to create a chat (201). The name defaults to `NULL`. |
 | PUT | `/api/v1/chats/:id` | Rename an active chat with `{"name":"New title"}` |
 | DELETE | `/api/v1/chats/:id` | Soft-delete the chat (204) |
@@ -99,9 +99,9 @@ WAF and the Lambda origin access policy. The root module passes in the Lambda en
 
 Cloudflare serves DNS only. Terraform creates the ACM validation CNAMEs and keeps
 them for renewal. A single certificate in us-east-1 covers the apex and www.
-CloudFront signs origin requests to the IAM-protected Lambda Web endpoint. The default behavior forwards cookies and query strings with caching disabled. All behaviors remove `lambda-web-logstream` and `lambda-web-request-id` from viewer responses.
+CloudFront signs origin requests to the IAM-protected Lambda Web endpoint. The default behavior forwards cookies and query strings with caching disabled. Both behaviors run a viewer-response CloudFront Function to remove `lambda-web-logstream` and `lambda-web-request-id`. [CloudFront skips that event for origin errors](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/edge-function-restrictions-all.html), so HTTP 400 and higher may expose those identifiers.
 
-The `/public/*` paths in [edge.tf](../terraform/modules/dns/edge.tf) accept GET and HEAD without forwarding cookies or query strings. [Express](../src/lib/public-assets.ts) sets browser and shared cache lifetimes using `max-age` and `s-maxage`.
+The `/public/*` behavior in [edge.tf](../terraform/modules/dns/edge.tf) uses `Managed-CachingOptimized` for GET and HEAD without forwarding cookies or query strings. The managed policy has a one-second minimum TTL, so keep this prefix exclusively public. [Express](../src/lib/public-assets.ts) sets browser and shared cache lifetimes using `max-age` and `s-maxage`.
 
 | Paths | Browser | CloudFront |
 | --- | --- | --- |
@@ -110,11 +110,21 @@ The `/public/*` paths in [edge.tf](../terraform/modules/dns/edge.tf) accept GET 
 
 Files added to `src/public/` are available without authentication at `/public/<filename>` and use the same CloudFront behavior. Keep the app shell in `src/frontend/` so the session check runs before Express serves HTML for `/` and direct chat links. For immediate updates, use versioned filenames and update references. Query strings do not change the cache key. CloudFront invalidations do not evict browser copies.
 
-After deployment, run `curl -sSI https://catgpt.stream/public/tabby.svg` twice from the same location and check for `X-Cache: Hit from cloudfront` on a warm edge. Verify that both Lambda headers are absent there and on `/api/v1/chats`.
+After deployment, run `curl -sSI https://catgpt.stream/public/tabby.svg` twice from the same location and check for `X-Cache: Hit from cloudfront` on a warm edge. Verify that both Lambda headers are absent there and on an authenticated HTTP 200 response from `/api/v1/chats`.
 
-AWS WAF applies one site-wide limit of 2,000 requests per IP over five minutes.
-Enforcement is approximate. Blocked requests receive HTTP 403.
-Terraform requests the CloudFront Free plan before publishing the site records.
+### AWS WAF enforcement
+
+Both rate rules use a five-minute window per source IP. Enforcement is approximate and blocked requests receive HTTP 403. Accounts behind a shared IP share the limits.
+
+| Scope | Action |
+| --- | --- |
+| All requests | Block above 2,000 requests |
+| POST requests under `/api/v1/messages` | Block above 100 requests. GET prefetches do not count toward this limit. |
+| AWS Common Rule Set, Known Bad Inputs and Amazon IP Reputation List | Count matches only. Request sampling stays disabled. |
+
+Review managed group metrics in CloudWatch before enabling blocking. Test long Unicode messages and code snippets, since a valid 5,000-character request can exceed the Common Rule Set's 8 KB body threshold. These IP limits do not enforce per-account quotas.
+
+Terraform requests the [CloudFront Free plan](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/flat-rate-pricing-plan.html) before publishing the site records. It uses two cache behaviors, AWS-managed cache and origin request policies, and CloudFront Functions. The two rate limits and three AWS managed groups occupy all five top-level ACL entries. Terraform checks that entry count. AWS evaluates final plan eligibility when applying changes.
 
 Renaming the Web Function changes its AWS hostname. CloudFront follows the
 endpoint resource, so the public origin stays the same. Use `terraform output

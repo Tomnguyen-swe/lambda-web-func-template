@@ -84,6 +84,17 @@ async function setup(t, respond) {
   return { sidebar, thread, messages, calls, routes, chats };
 }
 
+test('the composer rejects oversized drafts before creating a chat and accepts 5,000 code points', async t => {
+  const { thread, calls } = await setup(t, (_, url, body) => Response.json({ id: '1', ...body }));
+  const text = '🐈'.repeat(5000);
+  await thread.events.submit(text + 'x');
+  assert.match(thread.failure, /5,000/);
+  assert.equal(calls.length, 1);
+  await thread.events.submit(text);
+  assert.equal(calls.at(-1)[1], '/api/v1/messages');
+  assert.equal(calls.at(-1)[2].message, text);
+});
+
 test('first send creates a named chat, then uses its ID and retains the message UUID', async t => {
   const ids = [crypto.randomUUID(), crypto.randomUUID()];
   const chatId = crypto.randomUUID();

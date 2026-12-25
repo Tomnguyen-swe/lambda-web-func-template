@@ -38,40 +38,24 @@ data "aws_cloudfront_origin_request_policy" "web" {
   name = "Managed-AllViewerExceptHostHeader"
 }
 
-# Strip endpoint diagnostics after the origin has added them.
-resource "aws_cloudfront_response_headers_policy" "site" {
-  name = "${var.function_name}-hide-lambda-headers"
-
-  remove_headers_config {
-    items {
-      header = "lambda-web-logstream"
-    }
-    items {
-      header = "lambda-web-request-id"
-    }
-  }
+# The Free plan supports managed policies and CloudFront Functions.
+data "aws_cloudfront_cache_policy" "public_assets" {
+  name = "Managed-CachingOptimized"
 }
 
-# Only cache responses with an explicit freshness lifetime from Express.
-resource "aws_cloudfront_cache_policy" "public_assets" {
-  name        = "${var.function_name}-public-assets"
-  min_ttl     = 0
-  default_ttl = 0
-  max_ttl     = 2592000
-
-  parameters_in_cache_key_and_forwarded_to_origin {
-    enable_accept_encoding_brotli = true
-    enable_accept_encoding_gzip   = true
-    cookies_config {
-      cookie_behavior = "none"
+# CloudFront skips viewer-response functions for origin errors (HTTP >= 400).
+resource "aws_cloudfront_function" "sanitize" {
+  name    = "${var.function_name}-sanitize"
+  runtime = "cloudfront-js-2.0"
+  publish = true
+  code    = <<-JS
+    function handler(event) {
+      var headers = event.response.headers;
+      delete headers["lambda-web-logstream"];
+      delete headers["lambda-web-request-id"];
+      return event.response;
     }
-    headers_config {
-      header_behavior = "none"
-    }
-    query_strings_config {
-      query_string_behavior = "none"
-    }
-  }
+  JS
 }
 
 resource "aws_cloudfront_distribution" "site" {
@@ -95,33 +79,41 @@ resource "aws_cloudfront_distribution" "site" {
   }
 
   default_cache_behavior {
-    target_origin_id           = "web"
-    viewer_protocol_policy     = "redirect-to-https"
-    allowed_methods            = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
-    cached_methods             = ["GET", "HEAD"]
-    cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
-    origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.web.id
-    response_headers_policy_id = aws_cloudfront_response_headers_policy.site.id
+    target_origin_id         = "web"
+    viewer_protocol_policy   = "redirect-to-https"
+    allowed_methods          = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
+    cached_methods           = ["GET", "HEAD"]
+    cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
+    origin_request_policy_id = data.aws_cloudfront_origin_request_policy.web.id
 
     function_association {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.canonical.arn
     }
+
+    function_association {
+      event_type   = "viewer-response"
+      function_arn = aws_cloudfront_function.sanitize.arn
+    }
   }
 
   ordered_cache_behavior {
-    path_pattern               = "/public/*"
-    target_origin_id           = "web"
-    viewer_protocol_policy     = "redirect-to-https"
-    allowed_methods            = ["GET", "HEAD"]
-    cached_methods             = ["GET", "HEAD"]
-    cache_policy_id            = aws_cloudfront_cache_policy.public_assets.id
-    response_headers_policy_id = aws_cloudfront_response_headers_policy.site.id
-    compress                   = true
+    path_pattern           = "/public/*"
+    target_origin_id       = "web"
+    viewer_protocol_policy = "redirect-to-https"
+    allowed_methods        = ["GET", "HEAD"]
+    cached_methods         = ["GET", "HEAD"]
+    cache_policy_id        = data.aws_cloudfront_cache_policy.public_assets.id
+    compress               = true
 
     function_association {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.canonical.arn
+    }
+
+    function_association {
+      event_type   = "viewer-response"
+      function_arn = aws_cloudfront_function.sanitize.arn
     }
   }
 

@@ -36,6 +36,11 @@ messages.post("/", json(), async (req, res) => {
       .json({ error: "chat_id and message are required" });
   }
 
+  // Count Unicode code points so a supplementary character counts once.
+  if (Array.from(message).length > 5000) {
+    return void res.status(400).json({ error: "Messages cannot exceed 5,000 characters." });
+  }
+
   const [rows, error] = await MessageModel.createMessage(
     res.locals.userId,
     chatId,
