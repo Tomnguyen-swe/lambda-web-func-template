@@ -101,7 +101,7 @@ Cloudflare serves DNS only. Terraform creates the ACM validation CNAMEs and keep
 them for renewal. A single certificate in us-east-1 covers the apex and www.
 CloudFront signs origin requests to the IAM-protected Lambda Web endpoint. The default behavior forwards cookies and query strings with caching disabled. All behaviors remove `lambda-web-logstream` and `lambda-web-request-id` from viewer responses.
 
-The `/public/*` paths in [edge.tf](../terraform/modules/dns/edge.tf) accept GET and HEAD without forwarding cookies or query strings. [Express](../src/middleware/public-assets.ts) sets browser and shared cache lifetimes using `max-age` and `s-maxage`.
+The `/public/*` paths in [edge.tf](../terraform/modules/dns/edge.tf) accept GET and HEAD without forwarding cookies or query strings. [Express](../src/lib/public-assets.ts) sets browser and shared cache lifetimes using `max-age` and `s-maxage`.
 
 | Paths | Browser | CloudFront |
 | --- | --- | --- |

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import express from 'express';
-import { publicAssets } from '../src/middleware/public-assets.ts';
+import { publicAssets } from '../src/lib/public-assets.ts';
 import { sendError } from '../src/lib/request-log.ts';
 import { legal } from '../src/middleware/legal.ts';
 

@@ -10,7 +10,7 @@ import express, {
 import { auth, chatPath } from "./middleware/auth.ts";
 import { configureSecurityHeaders } from "./lib/security-headers.ts";
 import { startRequestLog, sendError } from "./lib/request-log.ts";
-import { publicAssets } from "./middleware/public-assets.ts";
+import { publicAssets } from "./lib/public-assets.ts";
 import { legal } from "./middleware/legal.ts";
 import { chats } from "./middleware/chats.ts";
 import { messages } from "./middleware/messages.ts";
